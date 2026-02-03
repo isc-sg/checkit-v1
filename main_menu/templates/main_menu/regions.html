@@ -1,244 +1,110 @@
-<!doctype html>
-{% load bootstrap4 %}
-<html lang="en">
+{% extends 'main_menu/layout/scene_check_base.html' %}
+{% load static %}
+{% block app_head %}
+<link rel="stylesheet" href="{% static 'scene_check/css/bordercard_config_and_input_alignment.css' %}">
+{% endblock %}
+{% load django_bootstrap5 %}
+{% load render_table from django_tables2 %}
+{% block content %}
+<h2>Regions</h2>
 
-<head>
-    {% load static %}
-
-    <meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <!--    <link rel="apple-touch-icon" sizes="76x76" href="assets/img/apple-icon.png">-->
-
-    <title>
-        Scene Check
-    </title>
-    <!--     Fonts and icons     -->
-
-    <!---    <link href="https://fonts.googleapis.com/css?family=Poppins:200,300,400,600,700,800" rel="stylesheet"/> -->
-    <!-- Nucleo Icons -->
-    <link rel="apple-touch-icon" sizes="180x180" href="{% static 'apple-touch-icon.png' %}">
-    <link rel="icon" type="image/png" sizes="32x32" href="{% static 'favicon-32x32.png' %}">
-    <link rel="icon" type="image/png" sizes="16x16" href="{% static 'favicon-16x16.png' %}">
-    <link rel="shortcut icon" type="image/png" href="{% static 'favicon.ico' %}"/>
-    <link rel="mask-icon" href="{% static 'safari-pinned-tab.svg' %}" color="#073683">
-    <link rel="manifest" href="{% static '/site.webmanifest' %}">
-    <meta name="msapplication-TileColor" content="#da532c">
-    <meta name="theme-color" content="#ffffff">
-    <!--    <link rel="stylesheet" type="text/css" href="{% static 'main_menu/nucleo-icons.css' %}"/>-->
-    <!-- CSS Files -->
-    <link rel="stylesheet" type="text/css" href="{% static 'main_menu/black-dashboard.css' %}"/>
-    <link rel="stylesheet" type="text/css" href="{% static 'fontawesomefree/css/all.css' %}"/>
-    <!-- CSS Just for demo purpose, don't include it in your project -->
-    <style>
-        #id_regions li {
-            border: 1px transparent solid;
-            display: inline-block;
-            width: 4em;
-        }
+<div class="bordered-box-base-limiting-max-width-650px my-3">
+    <div class="card-body">
+        <form action="/regions/" method="post">
+            {% csrf_token %}
+            <h5>View and Edit Camera Regions</h5>
+            <label style="color: white">Enter camera number </label>
+            <br>
+            {% if message %}
+            <h6 class="error-text">Camera does not exist</h6>
+             <input type="number" class="bordered-box-base bordered-inline-box-min-50-percentage" name="camera_number"
+                required min="1" placeholder="Camera Number" required min="1"/>
+            {% else %}
+            <input type="number" class="bordered-box-base bordered-inline-box-min-50-percentage" name="camera_number"
+                required min="1" placeholder="Camera Number" required min="1"/>
+            {% endif %}
+            <br>
+        </form>
+    </div>
+</div>
+{% if superuser %}
 
 
-        ::placeholder {
-            color: red;
-            opacity: 1;
-        }
+<div class="card-body bordered-box-base-limiting-max-width-650px my-3">
 
-        :placeholder-shown {
-            border: 1px solid red;
-        }
+    <form method="post" enctype="multipart/form-data">
+        <h5>Upload Camera List for Region Suggestions</h5>
 
+        {% csrf_token %}
+        <!-- Custom upload button -->
+        <label for="myfile" class="btn btn-round btn-primary rounded-pill px-4 mx-3">
+            Choose File
 
-    </style>
-</head>
+            <!-- Hidden real input -->
+            <input type="file" id="myfile" name="camera_list" style="display: none;" accept="text/pain,.csv,.txt"
+                onchange="fileSelected(this) ">
 
-<body class="">
-<div class="wrapper">
-    <div class="sidebar" data="blue">
-        <!--
-          Tip 1: You can change the color of the sidebar using: data-color="blue | green | orange | red"
-      -->
+            <!-- File name display -->
+            <span id="filename"></span>
+        </label>
 
+        <!-- Submit button -->
+        <button id="submitBtn" type="submit" class="btn btn-primary rounded-pill px-4 mx-3" style="display: none;"
+            name="input_list_for_find_best_regions">
+            Load Cameras for Suggested Regions
+        </button>
 
-        <div class="sidebar-wrapper">
-            <div class="logo">
-                <a>
-                    <img src="{% static 'isc_logo.png' %}" height="40px"/>
-                </a>
-                <a href="/" style="color:#FFFFFF">
-                    Scene Check
-                </a>
-                <ul style="list-style-type:none">
-                    {% if user.is_authenticated %}
-                        <li><i class="far fa-user"></i> {{ user.get_username }} <br><a
-                                href="/accounts/password_change/">Change password</a></li>
-                    {% else %}
-                        <li><a href="{% url 'login' %}?next={{ request.path }}"> <i class="fa fa-sign-in-alt"></i>
-                            Login</a></li>
-                    {% endif %}
-                </ul>
-            </div>
-            <ul class="nav">
-                {% if user.is_authenticated %}
-                    <li>
-                        <a href="/status/">
-                            <i class="fas fa-person-running"></i>
-                            <p> System Status</p>
-                        </a>
-                    </li>
-                {% else %}
-                    <li>
-                        <a href="/status/">
-                            <!--                                <i class="tim-icons icon-user-run"></i>-->
-                            <i class="fas fa-person-running"></i>
-                            <p>Status</p>
-                        </a>
-                    </li>
-                {% endif %}
-                <li>
-                    <a href="/cameras/">
-                        <!--                                <i class="tim-icons icon-video-66"></i>-->
-                        <i class="fas fa-video"></i>
+    </form>
+    <br>
+    <h5>OR</h5>
+    <h5>Generate Region Suggestion For All Cameras</h5>
 
-                        <p>Cameras</p>
-                    </a>
-                </li>
-
-                <li>
-                    <a href="/logs/">
-                        <i class="fas fa-bell"></i>
-                        <p>Results</p>
-                    </a>
-                </li>
-
-                <li>
-                    <a href="/state/">
-                        <i class="fas fa-download"></i>
-                        <p>Export</p>
-                    </a>
-                </li>
-                <li>
-                    <a href="/license/">
-                        <i class="fas fa-cogs"></i>
-                        <p>Licensing</p>
-                    </a>
-                </li>
-                <li>
-                    <a href="/scheduler/">
-                        <i class="fas fa-clock"></i>
-                        <p>Scheduler</p>
-                    </a>
-                </li>
-                <li class="active">
-                    <a href="/regions/">
-
-                        <i class="fas fa-th" style="color:#4890fe"></i>
-
-                        <p style="color:#4890fe">Regions</p>
-                    </a>
-                </li>
-                <li>
-                    <a href="/admin/">
-                        <i class="fas fa-tools"></i>
-                        <p>Admin</p>
-                    </a>
-                </li>
-                {% if user.is_authenticated %}
-                    <li>
-                        <a href="/accounts/logout/">
-                            <i class="fas fa-power-off"></i>
-                            <p>Logout</p>
-                        </a>
-                    </li>
-                {% endif %}
-            </ul>
+    <div class="row">
+        <div class="col-auto">
+            <form method="post" class="d-inline-block">
+                {% csrf_token %}
+                <button class="btn btn-round btn-primary rounded-pill px-4 mx-3 my-3" type="submit"
+                    name="find_best_regions">
+                    Refresh Suggested Regions
+                </button>
+            </form>
+        </div>
+        <div class="col-auto">
+            <form method="post" class="d-inline-block">
+                {% csrf_token %}
+                <button class="btn btn-round btn-primary rounded-pill px-4 mx-3 my-3" type="submit"
+                    name="reset_auto_regions">
+                    Clear Region Suggestions
+                </button>
+            </form>
         </div>
     </div>
-    <div class="main-panel">
-        <div class="content">
-            <div class="row">
-                <div class="col-sm-10">
-                    <div class="container-fluid">
-                        <h3>Select Regions to Check</h3>
-                        <div class="col-md-6 pr-md-1 border-round">
-                            <div class="form-group">
-                                <form action="/regions/" method="post">
-                                    {% csrf_token %}
-                                <br>
-                                    <label style="color: white">Enter camera number</label>
-                                    {% if message %}
-                                        <input type="number" style="::placeholder {color: red;}"
-                                               placeholder="{{ message }}" class="form-control"
-                                               name="camera_number" required min="1"/>
-                                    {% else %}
-                                        <input type="number" class="form-control" name="camera_number" required
-                                               min="1"/>
-                                    {% endif %}
-                                <br>
-                                </form>
-                            </div>
-                        </div>
 
-                        <br>
-                        <br>
-                        <div class="col-md-8 border-round">
-                            <br>
-                            <form method="post">
-                                {% csrf_token %}
-                                <button class="btn btn-round" type="submit" name="find_best_regions">Refresh Suggested
-                                    Regions
-                                </button>
+    <hr>
 
-                                <br>
-
-                            </form>
-                            <br>
-
-                            <br>
-                            <form method="post" enctype="multipart/form-data">
-                                {% csrf_token %}
-                                <input type="file" class="btn btn-round" name="camera_list" accept="text/pain,.csv,.txt">
-                                <button class="btn btn-round" type="submit" name="input_list_for_find_best_regions">
-                                    Load Cameras for Suggested Regions
-                                </button>
-
-                                <br>
-
-                            </form>
-                            <br>
-
-                            <form method="post">
-                                {% csrf_token %}
-                                <button class="btn btn-round" type="submit" name="status">Get Results</button>
-
-                                <br>
-                                <br>
-
-                            </form>
-                            <form method="post">
-                                {% csrf_token %}
-                                <button class="btn btn-round" type="submit" name="reset_auto_regions">Clear Region Suggestions</button>
-
-                                <br>
-                                <br>
-
-                            </form>
-                        </div>
+    <form method="post">
+        {% csrf_token %}
+        <button class="btn btn-round btn-primary rounded-pill px-4 mx-3 my-3" type="submit" name="status">Get
+            Results</button>
+    </form>
+</div>
 
 
-                        <br>
-                        <br>
-                        <div class="col-md-6 border-round">
-                            <br>
-                            <a href="{% url 'copy_references' %}" class="btn btn-round">Copy References</a>
-                            <br>
-                            <br>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
 
-    </div>
+<div class="card-body bordered-box-base-limiting-max-width-650px my-3">
+    <h5>Select And Copy Reference Images From Captured References</h5>
 
-</body>
+    <a href="{% url 'main_menu:copy_references' %}" class="btn btn-round btn-primary rounded-pill px-4 mx-3 my-3">Copy
+        References</a>
+    <br>
+    <br>
+</div>
 
-</html>
+
+{% endif %}
+{% block custom_js %}
+
+<script src="{% static 'scene_check/js/license.js' %}"></script>
+
+{% endblock %}
+{% endblock %}

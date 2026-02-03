@@ -1,12 +1,15 @@
 import cv2
 import django_tables2 as tables
 from django_tables2 import TemplateColumn
-from .models import Camera, LogImage, EngineState, SuggestedValues, ReferenceImage
+from .models import Camera, LogImage, EngineState, SuggestedValues, ReferenceImage, ReportDetail, ReportStatus, COMPLETED, FAILED, IN_PROGRESS
 from django.utils.safestring import mark_safe
 from urllib.parse import urlparse
 import main_menu.select_region
 import io
 import base64
+from django.utils.html import format_html
+from django.urls import reverse
+
 
 
 __version__ = 2.1
@@ -68,7 +71,7 @@ class CameraTable(tables.Table):
 
     class Meta:
         model = Camera
-        template_name = "django_tables2/bootstrap4.html"
+        template_name = "django_tables2/bootstrap5.html"
         fields = ("camera_number", "camera_name", "camera_location", "url", "multicast_address", "multicast_port",
                   "matching_threshold", "focus_value_threshold", "light_level_threshold", "last_check_date")
         attrs = {'class': 'table table-striped table-bordered table-hover table-dark'}
@@ -348,7 +351,7 @@ class ReferenceImageTable(tables.Table):
     # new_regions = tables.Column()
     camera_number = tables.Column(empty_values=(),  attrs={
         "td": {
-            "width": 100, "align": "left"
+            "width": 100, "align": "center"
         }})
     camera_name = tables.Column(empty_values=(), attrs={
         "td": {
@@ -382,7 +385,7 @@ class ReferenceImageTable(tables.Table):
         img_str = base64.b64encode(buffer).decode('utf-8')
 
         # Encode the image to base64
-        return mark_safe(f'<img style="width:50px; height:auto;" src="data:image/jpeg;base64,{img_str}"/>')
+        return mark_safe(f'<img style="width:500px; height:auto;" src="data:image/jpeg;base64,{img_str}"/>')
 
     class Meta:
         model = ReferenceImage
@@ -390,3 +393,65 @@ class ReferenceImageTable(tables.Table):
         fields = ('selection', 'modified_image')
         attrs = {'class': 'table table-striped table-bordered table-hover table-dark'}
         order_by = 'url_id'
+
+
+class ReportDetailTable(tables.Table):
+    row_number = tables.Column(empty_values=(), linkify=False,orderable=False,verbose_name=format_html("<a href='#'>No.</a>"),)
+    download = tables.Column(empty_values=(), orderable=False,verbose_name=format_html("<a href='#'></a>"),)
+    class Meta:
+        model = ReportDetail
+        template_name = "django_tables2/bootstrap5.html"
+        fields = ("row_number", "file_name", "start_camera_no", "end_camera_no", "run_number")
+        attrs = {'class': 'table table-striped table-bordered table-hover table-dark table-rounded'}
+
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.counter=0
+
+    def render_row_number(self, record):
+        self.counter +=1
+        return self.counter
+        
+    def render_download(self,record):
+        if record.file_name:
+            return format_html("<a class='btn btn-primary rounded-pill px-4' href='{}'>Download</a>",record.file_name.url)
+        return "-"
+
+class PDFTrackerTable(tables.Table):
+    view_pdf = tables.Column(
+    empty_values=(),
+    verbose_name=format_html("<a href='#'></a>"),
+    orderable=False,
+    )
+
+    # Binding directly to the annotated value from the queryset
+    # customer_group = tables.Column(
+    #     accessor='customer_group',        
+    #     verbose_name="Customer Group",
+    #     orderable=True,
+    #     default='-',                       
+    # )
+
+    class Meta:
+        model = ReportStatus
+        template_name = "django_tables2/bootstrap5.html"
+        fields = ("run_number","created_by","created_at", "status","total_pdf_file","in_progress","completed","report_type")
+        attrs = {'class': 'table table-striped table-bordered table-hover table-dark table-rounded'}
+
+
+    def render_view_pdf(self,record):
+        if record.status == COMPLETED:
+            return format_html("<a class='btn btn-primary rounded-pill px-4' href='{}'>View PDFs</a>",reverse('main_menu:pdf-detail', args=[record.run_number,record.report_type.upper()]))
+        elif record.status == FAILED:
+            return format_html("<a class='btn btn-danger rounded-pill px-4' href='{}'>Retry</a>", reverse('main_menu:retry-pdf', args=[record.run_number,record.report_type]))
+        elif record.status == IN_PROGRESS:
+            return format_html('<span class="text-success">IN PROGRESS</span>')
+        return "-"
+
+    
+    # def __init__(self, *args, **kwargs):
+    #     super().__init__(*args, **kwargs)
+    #     # Hide the column entirely when not remote
+    #     if not env_get('REMOTE_APPLICATION', default=False, cast=bool):
+    #         self.columns.hide('customer_group')

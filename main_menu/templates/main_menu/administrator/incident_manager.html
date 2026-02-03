@@ -1,0 +1,139 @@
+{% extends 'main_menu/layout/scene_check_base.html' %}
+{% load static %}
+{% block app_head %}
+<link rel="stylesheet" href="{% static 'scene_check/css/bordercard_config_and_input_alignment.css' %}">
+<link rel="stylesheet" href="{% static 'scene_check/css/table_and_input_box.css' %}">
+<link rel="stylesheet" href="{% static 'scene_check/css/env_css_file.css' %}">
+
+  <style>
+    /* overwrite label text color */
+    form.system-env-form-border-box {
+      --bs-secondary-color: rgba(255,255,255,.75);
+      
+    }
+  </style>
+
+
+{% endblock %}
+{% load django_bootstrap5 %}
+{% load render_table from django_tables2 %}
+{% block content %}
+
+{% if user.is_superuser %}
+
+<h2> Incident Manager</h2>
+
+{% if messages %}
+  {% for message in messages %}
+
+    - <span style="background-color: #393838; color: white; border-radius: 1rem;">{{ message }}</span>  
+   
+  {% endfor %}
+{% endif %}
+
+<form method="post" class="bordered-box-base system-env-form-border-box p-4">
+  {% csrf_token %}
+    <h5>Update Incident Manager</h5><hr>
+      {% bootstrap_form form%}
+
+       <div class="col-auto">
+            <div class="mb-3">
+            {% bootstrap_button 'Save' button_type="submit" extra_classes="btn-primary px-4" %}
+            </div>
+        </div>
+</form>
+{% endif %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  // Find the password field by id (Django default) or by name as fallback.
+  const input =
+    document.getElementById('id_INCIDENT_MANAGER_ACCESS_KEY') ||
+    document.querySelector('input[name="INCIDENT_MANAGER_ACCESS_KEY"]');
+  if (!input) return;                    // If the field isn't on this page, stop.
+
+  // Make sure it’s masked initially (type="password").
+  if (input.type !== 'password') input.type = 'password';
+
+  // Prevent running this setup twice if the script is included multiple times.
+  if (input.dataset.eyeReady === '1') return;
+  input.dataset.eyeReady = '1';
+
+  // Measure the input’s current rendered width before we move it into a wrapper.
+  const inputRect = input.getBoundingClientRect();
+  const inputWidth = inputRect.width || input.offsetWidth || 0;
+
+  // Create a wrapper around the input so we can absolutely-position the eye INSIDE it.
+  const wrapper = document.createElement('div');
+  wrapper.style.position = 'relative';   // establishes a positioning context
+  wrapper.style.display = 'inline-block';
+  if (inputWidth) wrapper.style.width = inputWidth + 'px'; // match input width
+  input.parentNode.insertBefore(wrapper, input); // put wrapper where input was
+  wrapper.appendChild(input);             // move input inside wrapper
+
+  // Add extra right padding so text/caret won't sit under the icon.
+  const cs = getComputedStyle(input);
+  const pr = parseFloat(cs.paddingRight) || 0;
+  input.style.paddingRight = (pr + 36) + 'px';  // ~36px space for the eye
+
+  // Reuse an existing toggle if present (id="toggle-password"); otherwise create one.
+  let toggle = document.getElementById('toggle-password');
+  if (!toggle) {
+    toggle = document.createElement('div');     // use <div>, not <button>
+    toggle.id = 'toggle-password';
+    toggle.setAttribute('role', 'button');      // accessibility: it's clickable
+    toggle.setAttribute('tabindex', '0');       // keyboard focusable
+    toggle.setAttribute('aria-label', 'Show password');
+    toggle.setAttribute('aria-pressed', 'false');
+
+    // Position the eye INSIDE the input on the right.
+    Object.assign(toggle.style, {
+      position: 'absolute',
+      right: '10px',
+      top: '50%',
+      transform: 'translateY(-50%)',   // vertically center in the input
+      cursor: 'pointer',
+      lineHeight: '1',
+      display: 'flex',
+      alignItems: 'center',
+      zIndex: '2',
+      color: 'var(--bs-secondary-color, #6c757d)', // muted tone (Bootstrap-friendly)
+      pointerEvents: 'auto',
+    });
+
+    // The icon element itself (Font Awesome). Start with the "eye" (hidden state).
+    const icon = document.createElement('i');
+    icon.className = 'fa fa-eye';       // swap to 'fa-solid fa-eye' if using FA6 solid
+    icon.style.pointerEvents = 'none';  // clicks go to the wrapper div, not the <i>
+    toggle.appendChild(icon);
+
+    // Place the toggle inside the wrapper (so it's inside the input's box).
+    wrapper.appendChild(toggle);
+  }
+
+  // The function that flips between password/text and swaps the icon.
+  function flip() {
+    const icon = toggle.querySelector('i');
+    const isPwd = input.type === 'password';
+    input.type = isPwd ? 'text' : 'password';
+    toggle.setAttribute('aria-pressed', isPwd ? 'true' : 'false');
+    toggle.setAttribute('aria-label', isPwd ? 'Hide password' : 'Show password');
+
+    // Toggle Font Awesome classes (eye ↔ eye-slash).
+    if (icon) {
+      icon.classList.toggle('fa-eye', !isPwd);
+      icon.classList.toggle('fa-eye-slash', isPwd);
+    }
+  }
+
+  // Click to toggle.
+  toggle.addEventListener('click', flip);
+
+  // Keyboard accessibility: Enter/Space toggles too.
+  toggle.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); }
+  });
+});
+</script>
+
+{% endblock %}
+

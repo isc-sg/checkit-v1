@@ -1,0 +1,48 @@
+{% extends 'main_menu/layout/scene_check_base.html' %}
+{% load static %}
+{% block app_head %}
+<link rel="stylesheet" href="{% static 'scene_check/css/bordercard_config_and_input_alignment.css' %}">
+<link rel="stylesheet" href="{% static 'scene_check/css/table_and_input_box.css' %}">
+<link rel="stylesheet" href="{% static 'scene_check/css/env_css_file.css' %}">
+
+  <style>
+    /* overwrite label text color */
+    form.system-env-form-border-box {
+      --bs-secondary-color: rgba(255,255,255,.75);
+      
+    }
+  </style>
+
+
+{% endblock %}
+{% load django_bootstrap5 %}
+{% load render_table from django_tables2 %}
+{% block content %}
+
+{% if user.is_superuser %}
+
+<h2> Time Zone</h2>
+
+{% if messages %}
+  {% for message in messages %}
+
+    - <span style="background-color: #393838; color: white; border-radius: 1rem;">{{ message }}</span>  
+   
+  {% endfor %}
+{% endif %}
+
+<form method="post" class="bordered-box-base system-env-form-border-box p-4">
+  {% csrf_token %}
+    <h5>Update Environment Variables</h5><hr>
+      {% bootstrap_form form%}
+
+       <div class="col-auto">
+            <div class="mb-3">
+            {% bootstrap_button 'Save' button_type="submit" extra_classes="btn-primary px-4" %}
+            </div>
+        </div>
+</form>
+{% endif %}
+{% endblock %}
+
+

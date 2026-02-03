@@ -1,0 +1,40 @@
+{% load django_bootstrap5 %}
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Dashboard">
+    <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
+    <title>Scene Check{% block title %}{% endblock %}</title>
+
+    <link rel="stylesheet" href="{% static 'bootstrap/css/bootstrap.min.css' %}">
+    <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}">
+    <link rel="stylesheet" href="{% static 'fonts/roboto/roboto.css' %}">
+    <link rel="stylesheet" href="{% static 'fontawesome-6.7.2/css/all.min.css' %}">
+
+    {% block head %}{% endblock %}
+</head>
+
+<body>
+
+    <div class="dashboard-wrapper d-flex">
+
+<!-- Sidebar -->
+{% block sidebar %}{% endblock %}
+        <!-- Main Panel -->
+        <div class="main-panel flex-grow-1 container-fluid">
+            {% block navbar %}{% endblock %}
+            <main class="content-area p-4">
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+    </div>
+
+    <script src="{% static 'bootstrap/js/bootstrap.bundle.min.js' %}"></script>
+    {% block custom_js %} {% endblock %}
+</body>
+
+</html>

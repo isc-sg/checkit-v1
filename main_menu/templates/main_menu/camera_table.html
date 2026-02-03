@@ -1,169 +1,69 @@
-<!doctype html>
+{% extends 'main_menu/layout/scene_check_base.html' %}
+{% load static %}
+{% block app_head %}
+<link rel="stylesheet" href="{% static 'scene_check/css/table_and_input_box.css' %}">
+{% endblock %}
+{% load django_bootstrap5 %}
 {% load render_table from django_tables2 %}
-{% load bootstrap4 %}
-<html lang="en" xmlns="http://www.w3.org/1999/html" xmlns="http://www.w3.org/1999/html">
+{% block content %}
+<h2>Cameras</h2>
+<br>
+{% if filter %}
+<form action="" method="get" class="form">
+    <div class="row g-2 align-items-end">
 
-<head>
-    {% load static %}
+        {% for field in filter.form %}
+        <div class="col-auto">
+            {% bootstrap_field field show_label=False %}
+        </div>
+        {% endfor %}
 
-    <meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-<!--    <link rel="apple-touch-icon" sizes="76x76" href="assets/img/apple-icon.png">-->
-
-    <title>
-        Scene Check
-    </title>
-    <!--     Fonts and icons     -->
-
-<!--    <link href="https://fonts.googleapis.com/css?family=Poppins:200,300,400,600,700,800" rel="stylesheet"/> -->
-    <!-- Nucleo Icons -->
-        <link rel="apple-touch-icon" sizes="180x180" href="{% static 'apple-touch-icon.png' %}">
-        <link rel="icon" type="image/png" sizes="32x32" href="{% static 'favicon-32x32.png' %}">
-        <link rel="icon" type="image/png" sizes="16x16" href="{% static 'favicon-16x16.png' %}">
-        <link rel="shortcut icon" type="image/png" href="{% static 'favicon.ico' %}"/>
-        <link rel="mask-icon" href="{% static 'safari-pinned-tab.svg' %}" color="#073683">
-        <link rel="manifest" href="{% static '/site.webmanifest' %}">
-        <meta name="msapplication-TileColor" content="#da532c">
-        <meta name="theme-color" content="#ffffff">
-<!--    <link rel="stylesheet" type="text/css" href="{% static 'main_menu/nucleo-icons.css' %}"/>-->
-    <!-- CSS Files -->
-    <link rel="stylesheet" type="text/css" href="{% static 'main_menu/black-dashboard.css' %}"/>
-    <link rel="stylesheet" type="text/css" href="{% static 'fontawesomefree/css/all.css' %}"/>
-    <!-- CSS Just for demo purpose, don't include it in your project -->
-        <style>
-    .table-container {
-        width: 90%;
-    }
-</style>
-</head>
-<body>
-
-<div class="container-fluid">
-    <div class="row">
-        <div class="col-sm-2">
-            <div class="sidebar" data="blue">
-                <!--
-                  Tip 1: You can change the color of the sidebar using: data-color="blue | green | orange | red"
-              -->
-
-
-                <div class="sidebar-wrapper">
-                    <div class="logo">
-                        <a>
-                            <img src="{% static 'isc_logo.png' %}" height="40px"/>
-                        </a>
-                        <a href="/" style="color:#FFFFFF">
-                            Scene Check
-                        </a>
-                        <ul style="list-style-type:none">
-                            {% if user.is_authenticated %}
-                            <li><i class="far fa-user"></i> {{ user.get_username }} <br><a
-                                    href="/accounts/password_change/">Change password</a></li>
-                            {% else %}
-                            <li><a href="{% url 'login'%}?next={{request.path}}"> <i class="fa fa-sign-in-alt"></i>
-                                Login</a></li>
-                            {% endif %}
-                        </ul>
-                    </div>
-                    <ul class="nav">
-                        <li>
-                            <a href="/status/">
-                                <i class="fas fa-person-running"></i>
-                                <p> System Status</p>
-                            </a>
-                        </li>
-                        <li class="active">
-                            <a href="/cameras/">
-
-                                <i class="fas fa-video" style="color:#4890fe"></i>
-                                <p style="color:#4890fe">Cameras</p>
-                            </a>
-                        </li>
-
-                        <li>
-                            <a href="/logs/">
-                                <i class="fas fa-bell"></i>
-                                <p>Results</p>
-                            </a>
-                        </li>
-
-                        <li>
-                            <a href="/state/">
-                                <i class="fas fa-download"></i>
-                                <p>Export</p>
-                            </a>
-                        </li>
-                        <li>
-                            <a href="/license/">
-                                <i class="fas fa-cogs"></i>
-                                <p>Licensing</p>
-                            </a>
-                        </li>
-                        <li>
-                            <a href="/scheduler/">
-                                <i class="fas fa-clock"></i>
-                                <p>Scheduler</p>
-                            </a>
-                        </li>
-                                                <li>
-                            <a href="/regions/">
-                                    <i class="fas fa-th"></i>
-
-                                <p>Regions</p>
-                            </a>
-                        </li>
-                        <li>
-                            <a href="/admin/">
-<!--                                <i class="tim-icons icon-settings"></i>-->
-                                    <i class="fas fa-tools"></i>
-
-                                <p>Admin</p>
-                            </a>
-                        </li>
-                        {% if user.is_authenticated %}
-                        <li>
-                            <a href="/accounts/logout/">
-                                <i class="fas fa-power-off"></i>
-                                <p>Logout</p>
-                            </a>
-                        </li>
-                        {% endif %}
-                    </ul>
-                </div>
+        <div class="col-auto">
+            <div class="mb-3">
+            {% bootstrap_button 'Filter' button_type="submit" extra_classes="btn-primary px-4" %}
             </div>
         </div>
-    <div class="main-panel">
-                    <div class="content">
-                                    <div class="row">
 
-        <div class="col-sm-10">
-
-            <div class="content">
-                <h1>Cameras</h1>
-
-
+        <div class="col-auto">
+            <div class="mb-3">
+            {% url 'scene_check:cameras' as reset_url %}
+            {% bootstrap_button 'Reset' button_type="link" href=reset_url extra_classes="btn-secondary px-4" %}
             </div>
-            <div class="container-fluid">
-            </div>
-
-            {% if filter %}
-            <form action="" method="get" class="form form-inline">
-                {% bootstrap_form filter.form layout='inline' %}
-                {% bootstrap_button 'Filter' %}
-                <a>   </a>
-                <a class="btn btn-round" href="{% url 'cameras' %}">Reset</a>
-
-            </form>
-            {% endif %}
-
-            {% render_table table 'custom_table.html' %}
         </div>
-    </div>
 
-     <script src="{% static 'main_menu/bootstrap.bundle.min.js' %}"></script>
-</div>
-</div>
     </div>
+</form>
+
+
+
+{% endif %}
+
+<div class="isc-table mt-4">
+    {% render_table table %}
+    <form method="get" class="form-inline" style="margin-top: 1rem;">
+        <!-- Preserve all query parameters except the current page -->
+        {% for key, value in request.GET.items %}
+        {% if key != 'page' %}
+        <input type="hidden" name="{{ key }}" value="{{ value }}">
+        {% endif %}
+        {% endfor %}
+
+        <label for="pageNumberInput" style="color:#4890FE; margin-right: 5px;">Go To Page</label>
+
+        <input type="number" id="pageNumberInput" name="page" min="1" max="{{ table.paginator.num_pages }}"
+            value="{{ table.page.number }}"
+            style="border-radius: 5px; border: 1px solid grey; background-color: #424242; color: white; padding: 5px; margin-right: 5px;">
+
+        <button type="submit" class="btn btn-round btn-primary rounded-pill px-4 mx-3">Go</button>
+
+        <!-- Show current page info -->
+        <!-- Loops over all GET parameters currently in the URL (request.GET.items)
+                Excludes the page parameter (since we're setting it explicitly in the form)
+                Re-injects all other parameters as hidden <input> fields so they are included when the form is submitted -->
+        <span style="color: #4890FE;">
+            Current Page {{ table.page.number }} of {{ table.paginator.num_pages }}
+        </span>
+    </form>
 </div>
-</body>
-</html>
+
+{% endblock %}

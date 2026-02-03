@@ -50,9 +50,10 @@ INSTALLED_APPS = [
     'django_tables2',
     'django_filters',
     'import_export',
-    'bootstrap4',
+    'django_bootstrap5',
+    'django_select2',
     'bootstrap_datepicker_plus',
-    'fontawesomefree',
+#    'fontawesomefree',
     'main_menu',
     'simple_history',
     'rangefilter',
@@ -154,19 +155,23 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/3.2/howto/static-files/
 
 # STATIC_ROOT = os.path.join(BASE_DIR, 'static')
-if DEBUG:
-    STATIC_ROOT = ''
-else:
-    STATIC_ROOT = os.path.join(BASE_DIR, 'static')
-STATIC_URL = '/static/'
+# if DEBUG:
+#     STATIC_ROOT = ''
+# else:
+#     STATIC_ROOT = os.path.join(BASE_DIR, 'static')
+# STATIC_URL = '/static/'
 # STATIC_ROOT = os.path.join(BASE_DIR, 'static')
+STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
+
+STATIC_URL = 'static/'
+STATICFILES_DIRS =[os.path.join(BASE_DIR,'static')]
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/3.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # STATICFILES_DIRS = [BASE_DIR / "main_menu/static"]
-STATICFILES_DIRS = [BASE_DIR / "static"]
+# STATICFILES_DIRS = [BASE_DIR / "static"]
 
 MEDIA_ROOT = os.path.join(BASE_DIR, "media")
 MEDIA_URL = "/media/"

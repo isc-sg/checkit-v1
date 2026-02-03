@@ -1,0 +1,42 @@
+#existing-schedules-box {
+    border: 1px groove #ccc;
+    padding: 10px 10px;
+    margin: 10px 10px;
+    border-radius: 6px;
+    background-color: var(--isc-bg-color);
+    color:#9aa5ad;
+    height: 100%;
+    width:30%
+}
+
+.list-group{
+    background-color: var(--isc-bg-color);
+
+}
+.list-group-item{
+    background-color: var(--isc-bg-color);
+       color:rgb(205, 198, 198);
+
+}
+
+/* Default: side-by-side layout */
+.responsive-flex-container {
+    display: flex;
+    flex-direction: row;
+    gap: 20px;
+    align-items: flex-start;
+    max-width: 1080px;
+}
+
+/* Force stacked layout only at this breakpoint and below */
+@media (max-width: 768px) {
+    .responsive-flex-container {
+        flex-direction: column-reverse;
+    }
+
+    .bordered-box-base-limiting-max-width-650px,
+    #existing-schedules-box {
+        width: 100% !important;
+        max-width: 100%;
+    }
+}

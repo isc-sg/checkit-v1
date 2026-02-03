@@ -1,0 +1,16 @@
+.system-env-form-border-box {
+    color: white;
+    background-color: var(--isc-bg-color);
+    max-width:700px;
+}
+
+.system-env-individual-input-box{
+    background-color: var(--isc-bg-color);
+    color: white;
+    width:500px
+}
+
+.system-env-individual-input-box:focus {
+    background-color: var(--isc-bg-color);
+    color:white
+}

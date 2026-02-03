@@ -1,5 +1,5 @@
 <!doctype html>
-{% load bootstrap4 %}
+{% load django_bootstrap5 %}
 <html lang="en" xmlns="http://www.w3.org/1999/html">
 
 <head>
@@ -94,7 +94,7 @@ input::file-selector-button {
                     <li><i class="far fa-user"></i> {{ user.get_username }} <br><a
                             href="/accounts/password_change/">Change password</a></li>
                     {% else %}
-                    <li><a href="{% url 'login'%}?next={{request.path}}"> <i class="fa fa-sign-in-alt"></i>
+                    <li><a href="{% url 'main_menu:login'%}?next={{request.path}}"> <i class="fa fa-sign-in-alt"></i>
                         Login</a></li>
                     {% endif %}
                 </ul>

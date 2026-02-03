@@ -1,269 +1,212 @@
-<!doctype html>
+
+{% extends 'main_menu/layout/scene_check_base.html' %}
+{% load static %}
+{% block app_head %}
+<link rel="stylesheet" href="{% static 'scene_check/css/table_and_input_box.css' %}">
+<script src="{% static 'js/chartjs.min.js' %}"></script>
+{% endblock %}
+{% load django_bootstrap5 %} 
 {% load render_table from django_tables2 %}
-{% load bootstrap4 %}
-<html lang="en">
+{% block content %}
 
-<head>
-    {% load static %}
+{% if user.is_authenticated %}
+{% if errors %}
+  <div class="alert alert-danger" role="alert">
+    {% for msg in errors %}
+      <p class="mb-1">{{ msg }}</p>
+    {% endfor %}
+  </div>
+{% endif %}
 
-    <meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <!--    <link rel="apple-touch-icon" sizes="76x76" href="assets/img/apple-icon.png">-->
+<div class="main-panel content">
 
-    <title>
-        Scene Check
-    </title>
-    <!--     Fonts and icons     -->
+    <h2>System Status</h2>
+    <br>
 
-<!---    <link href="https://fonts.googleapis.com/css?family=Poppins:200,300,400,600,700,800" rel="stylesheet"/> -->
-    <!-- Nucleo Icons -->
-    <link rel="apple-touch-icon" sizes="180x180" href="{% static 'apple-touch-icon.png' %}">
-    <link rel="icon" type="image/png" sizes="32x32" href="{% static 'favicon-32x32.png' %}">
-    <link rel="icon" type="image/png" sizes="16x16" href="{% static 'favicon-16x16.png' %}">
-    <link rel="shortcut icon" type="image/png" href="{% static 'favicon.ico' %}"/>
-    <link rel="mask-icon" href="{% static 'safari-pinned-tab.svg' %}" color="#073683">
-    <link rel="manifest" href="{% static '/site.webmanifest' %}">
-    <meta name="msapplication-TileColor" content="#da532c">
-    <meta name="theme-color" content="#ffffff">
-    <!--    <link rel="stylesheet" type="text/css" href="{% static 'main_menu/nucleo-icons.css' %}"/>-->
-    <!-- CSS Files -->
-    <link rel="stylesheet" type="text/css" href="{% static 'main_menu/black-dashboard.css' %}"/>
-    <link rel="stylesheet" type="text/css" href="{% static 'fontawesomefree/css/all.css' %}"/>
-    <!-- CSS Just for demo purpose, don't include it in your project -->
-    <script src="{% static 'main_menu/chartjs.min.js' %}"></script>
-</head>
-<body>
+    <!-- Engine State -->
+    <i id="running-icon" class="fa-solid fa-person-running" style="color:red; font-size:4em;"></i>
 
+    <!-- Disk Space -->
+    <div class="row g-4 my-5">
+        <div class="col-12 col-lg-6">
+            <h2 class="my-3">Disk Space</h3>
+            <canvas id="myChart" style="width:100%; max-width:800px;"></canvas>
+            </h2>
+        </div>
 
-<div class="container-fluid">
-    <div class="row">
-        <div class="col-sm-2">
-            <div class="sidebar" data="blue">
-                <!--
-                  Tip 1: You can change the color of the sidebar using: data-color="blue | green | orange | red"
-              -->
+        <!-- Worker Details -->
+        <div class="col-12 col-lg-6">
+        <h2 class="my-3">Scheduler Details</h2>
 
+        <!-- Loading state -->
+        <div id="celery-loading" class="d-flex align-items-center gap-2">
+            <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
+            <span>Fetching Scheduler status…</span>
+        </div>
 
-                <div class="sidebar-wrapper">
-                    <div class="logo">
-                        <a>
-                            <img src="{% static 'isc_logo.png' %}" height="40px"/>
-                        </a>
-                        <a href="/" style="color:#FFFFFF">
-                            Scene Check
-                        </a>
-                        <ul style="list-style-type:none">
-                            {% if user.is_authenticated %}
-                            <li><i class="far fa-user"></i> {{ user.get_username }} <br><a
-                                    href="/accounts/password_change/">Change password</a></li>
-                            {% else %}
-                            <li><a href="{% url 'login'%}?next={{request.path}}"> <i class="fa fa-sign-in-alt"></i>
-                                Login</a></li>
-                            {% endif %}
-                        </ul>
-                    </div>
-                    <ul class="nav">
-                        {% if user.is_authenticated %}
-                        <li class="active">
-                            <a href="/status/">
+        <!-- Error state (hidden initially) -->
+        <div id="celery-error" class="alert text-danger py-2 my-2 d-none"></div>
 
-                                <i class="fas fa-person-running" style="color:#4890fe"></i>
-                                <p style="color:#4890fe;"> System Status</p>
-                            </a>
-                        </li>
-                        {% else %}
-                        <li>
-                            <a href="/status/">
-                                <!--                                <i class="tim-icons icon-user-run"></i>-->
-                                <i class="fas fa-person-running"></i>
-                                <p>System Status</p>
-                            </a>
-                        </li>
-                        {% endif %}
-                        <li>
-                            <a href="/cameras/">
-                                <!--                                <i class="tim-icons icon-video-66"></i>-->
-                                <i class="fas fa-video"></i>
+        <!-- Data state (hidden initially) -->
+        <div id="celery-stats" class="row d-none">
+            <div class="row mb-2">
+            <div class="col-6 col-md-3"><b>Workers:</b></div>
+            <div class="col-6 col-md-3" id="celery-workers">—</div>
+            </div>
+<div class="row mb-2">
+    <div class="col-6 col-md-3 pe-2">
+        <b class="text-nowrap text-truncate d-inline-block w-100">Concurrency:</b>
+    </div>
+    <div class="col-6 col-md-3" id="celery-concurrency">—</div>
+</div>
+            <div class="row mb-2">
+            <div class="col-6 col-md-3"><b>Active tasks:</b></div>
+            <div class="col-6 col-md-3" id="celery-active">—</div>
+            </div>
+            <div class="row mb-2">
+            <div class="col-6 col-md-3"><b>Scheduled tasks:</b></div>
+            <div class="col-6 col-md-3" id="celery-scheduled">—</div>
+            </div>
+            <div class="row mb-2">
+            <div class="col-6 col-md-3"><b>Reserved tasks:</b></div>
+            <div class="col-6 col-md-3" id="celery-reserved">—</div>
+            </div>
 
-                                <p>Cameras</p>
-                            </a>
-                        </li>
-
-                        <li>
-                            <a href="/logs/">
-                                <i class="fas fa-bell"></i>
-                                <p>Results</p>
-                            </a>
-                        </li>
-
-                        <li>
-                            <a href="/state/">
-                                <i class="fas fa-download"></i>
-                                <p>Export</p>
-                            </a>
-                        </li>
-                        <li>
-                            <a href="/license/">
-                                <i class="fas fa-cogs"></i>
-                                <p>Licensing</p>
-                            </a>
-                        </li>
-                        <li>
-                            <a href="/scheduler/">
-                                <i class="fas fa-clock"></i>
-                                <p>Scheduler</p>
-                            </a>
-                        </li>
-                        <li>
-                            <a href="/regions/">
-                                <i class="fas fa-th"></i>
-
-                                <p>Regions</p>
-                            </a>
-                        </li>
-                        <li>
-                            <a href="/admin/">
-                                <i class="fas fa-tools"></i>
-                                <p>Admin</p>
-                            </a>
-                        </li>
-                        {% if user.is_authenticated %}
-                        <li>
-                            <a href="/accounts/logout/">
-                                <i class="fas fa-power-off"></i>
-                                <p>Logout</p>
-                            </a>
-                        </li>
-                        {% endif %}
-                    </ul>
-                </div>
+            <!-- Refresh button (hidden initially) -->
+            <div class="mt-3">
+            <button id="celery-refresh" type="button"
+                    class="btn btn-round btn-primary rounded-pill px-4 mx-3 d-none">
+                Refresh Scheduler
+            </button>
             </div>
         </div>
-        <div class="main-panel">
-            <div class="content">
-                <div class="row">
-                    {% if user.is_authenticated %}
-                    <div class="col-sm-10">
+        </div>
 
-                        <div class="container-fluid">
+    </div>
 
-                            <h1 id="heading1">System Status</h1>
-                            <h3>Engine State</h3>
+       <!-- Download Logs (only for admin) -->
+         {% if admin_user %}
+    <form method="post" style="margin-top: 2rem;">
+        {% csrf_token %}
+        <button class="btn btn-round btn-primary rounded-pill px-4 mx-3" type="submit" name="download_logs">Download System Logs</button>
+    </form>
+    {% endif %}
 
-
-                            <div id="container1">
-                                <div id="row1" class="row">
-                                    <div class="col-md-4">
-{#                                        <i style="color: white;font-size:2em"> {{ system_state }}&nbsp;&nbsp;</i>#}
-{#                                    <i style="color: white;font-size:2em">{{ progress }}</i>#}
-
-{#                                        {% if progress %}#}
-{#                                            <i style="color: white;font-size:2em"> Running&nbsp;&nbsp;</i>#}
-{##}
-{#                                        <i id="running-icon" class="fa-solid fa-person-running" style="color:green;font-size:4em;"></i>#}
-{#                                        {% else %}#}
-{#                                            <i style="color: white;font-size:2em"> Idle&nbsp;</i>#}
-
-                                        <i id="running-icon" class="fa-solid fa-person-running" style="color:red;font-size:4em;"></i>
-{#                                        {% endif %}#}
-{#                                        <div style="color: white;font-size:2em" id="progress-meter">0%</div>#}
+</div>
 
 <script>
-    // Function to update progress based on AJAX response
+    var xValues = ["Used", "Free"];
+    var yValues = [{{ used }}, {{ free }}];
+    var barColors = ["red", "green"];
+
+    new Chart("myChart", {
+        type: "doughnut",
+        data: {
+            labels: xValues,
+            datasets: [{
+                backgroundColor: barColors,
+                borderColor: "#201F2C",
+                data: yValues
+            }]
+        },
+        options: {
+            title: {
+                display: true,
+                text: "Usage / GB",
+                fontSize: 14
+            }
+        }
+    });
+</script>
+
+<script>
     function updateProgress() {
-        // Make an AJAX request to the /get_progress/ endpoint
         fetch('/get_engine_status/')
             .then(response => response.json())
             .then(data => {
-                // Update the progress variable based on the JSON response
-                progress = data.progress;
-
-                // Update the icon color based on the progress variable
+                const progress = data.progress;
                 const icon = document.getElementById('running-icon');
                 icon.style.color = progress ? 'green' : 'red';
-
-                // Check if progress is false, and stop checking if so
-                if (!progress) {
-                    clearInterval(progressInterval);
-                }
+                if (!progress) clearInterval(progressInterval);
             })
-            .catch(error => {
-                console.error('Error fetching progress:', error);
-            });
+            .catch(error => console.error('Error fetching progress:', error));
     }
 
-    // Initial check and update
     updateProgress();
-
-    // Set up a setInterval to check and update progress every second
     const progressInterval = setInterval(updateProgress, 1000);
 </script>
-                                    </div>
-                                </div>
-                            </div>
-                                                <p></p>
-                    <h3></h3>
-                    <h3>Disk Space</h3>
-                             <div class="col-md-12">
-                                <canvas id="myChart" style="width:100%;max-width:800px"></canvas>
 
-                                <script>
-                    var xValues = ["Used", "Free"];
-                    var yValues = [{{used}}, {{free}}];
-                    var barColors = [
-                      "red",
-                      "green",
+<script>
+  (function celeryPanel() {
+    const url        = "{% url 'main_menu:celery_status' %}";
+    const loading    = document.getElementById('celery-loading');
+    const errorBox   = document.getElementById('celery-error');
+    const statsBox   = document.getElementById('celery-stats');
+    const btnRefresh = document.getElementById('celery-refresh');
 
-                    ];
+    const GENERIC_ERR = "- Scheduler couldn't load. Please contact the system administrator. ";
 
-                    new Chart("myChart", {
-                      type: "doughnut",
-                      data: {
-                        labels: xValues,
-                        datasets: [{
-                          backgroundColor: barColors,
-                          borderColor: "#201F2C",
-                          data: yValues
-                        }]
-                      },
-                      options: {
-                        title: {
-                          display: true,
-                          text: "Usage / GB",
-                          fontSize: 14,
-                        }
-                      }
-                    });
+    function showLoading() {
+      loading.classList.remove('d-none');
+      errorBox.classList.add('d-none');
+      statsBox.classList.add('d-none');
+    }
+    function showError(msg) {
+      loading.classList.add('d-none');
+      errorBox.textContent = msg || GENERIC_ERR;
+      errorBox.classList.remove('d-none');
+      statsBox.classList.add('d-none');
+      // Show refresh so user can retry after an error
+      btnRefresh.classList.remove('d-none');
+      btnRefresh.disabled = false;
+      btnRefresh.textContent = "Refresh Scheduler Status";
+    }
+    function showStats(data) {
+      loading.classList.add('d-none');
+      errorBox.classList.add('d-none');
+      statsBox.classList.remove('d-none');
+      document.getElementById('celery-workers').textContent     = data.workers;
+      document.getElementById('celery-concurrency').textContent = data.concurrency;
+      document.getElementById('celery-active').textContent      = data.active;
+      document.getElementById('celery-scheduled').textContent   = data.scheduled;
+      document.getElementById('celery-reserved').textContent    = data.reserved;
+      // Show refresh after first successful load
+      btnRefresh.classList.remove('d-none');
+      btnRefresh.disabled = false;
+      btnRefresh.textContent = "Refresh Scheduler Status";
+    }
+    function disableRefreshForRun() {
+      btnRefresh.disabled = true;
+    }
 
-                                </script>
-                            </div>
-                        </div>
-                    </div>
+    function fetchAndRender() {
+      fetch(url, { credentials: 'same-origin' })
+        .then(r => r.json())
+        .then(data => {
+          // Error from API or zero workers -> show error banner
+          if (!data.ok || (typeof data.workers === 'number' && data.workers === 0)) {
+            showError(GENERIC_ERR);
+            return;
+          }
+          showStats(data);
+        })
+        .catch(() => showError(GENERIC_ERR));
+    }
 
-                </div>
-                    <div id="container2">
-                        <div id="row2_1" class="row">
-                            <div class="col-md-6">
-                    <br>
-                    <h1></h1>
-                                <form method="post">
-                                    {% csrf_token %}
-                                                        {% if admin_user == "True" %}
-                                    <button class="btn btn-round" type="submit" name="download_logs">Download System Logs</button>
-                                                        {% endif %}
+    // Initial load
+    showLoading();
+    fetchAndRender();
 
-                                    <br>
+    // Refresh click handler
+    btnRefresh.addEventListener('click', () => {
+      disableRefreshForRun();
+      showLoading();
+      fetchAndRender();
+    });
+  })();
+</script>
 
-                                </form>
-                            </div>
-                        </div>
-                    </div>
-                    {% endif %}
+{% endif %}
 
-                    <script src="{% static 'main_menu/bootstrap.bundle.min.js' %}"></script>
-            </div>
-        </div>
-    </div>
-</div>
-</body>
-</html>
+
+{% endblock %}

@@ -1,0 +1,71 @@
+.bordered-box-base {
+    border: 1px groove #ccc;
+    padding: 10px 10px;
+    margin: 10px 10px;
+    border-radius: 6px;
+    background-color: #4B4B4B;
+}
+
+.bordered-inline-box {
+    display: inline-block;
+    min-width: 20%;
+    color: white;
+}
+
+.bordered-inline-box-min-50-percentage {
+    display: inline-block;
+    max-width: 50%;
+    margin:0;
+    color: white;
+}
+
+.bordered-inline-box-with-different-columns {
+    display: inline-block;
+    width: 100%;
+    color:white;
+}
+
+.box-bg-color {
+    background-color: #333;
+    color: #9aa5ad;
+}
+
+.text-label-block{
+    color:rgb(205, 198, 198);
+    display: block;
+}
+
+.form-input-name-color, h5{
+    color:rgb(205, 198, 198);
+
+}
+
+.filename-display {
+    display: inline-block;
+    color: white;
+    color: black;
+    margin-left: 10px;
+    border-radius: 4px;
+}
+
+
+.bordered-box-base-limiting-max-width-650px {
+    border: 1px groove #ccc;
+    padding: 10px 10px;
+    margin: 10px 10px;
+    border-radius: 6px;
+    background-color: var(--isc-bg-color);
+    max-width: 650px;
+    min-width:40% !important;
+    color:#9aa5ad;
+}
+
+.bordered-box-base-limiting-50-percentage-width {
+    border: 1px groove #ccc;
+    padding: 10px 10px;
+    margin: 10px 10px;
+    border-radius: 6px;
+    background-color: var(--isc-bg-color);
+    width:50%;
+    color:#9aa5ad;
+}

@@ -1,5 +1,7 @@
 import os
 from tokenize import group
+import pathlib
+
 
 from import_export import resources
 from django.db import IntegrityError
@@ -92,22 +94,36 @@ class CameraResource(resources.ModelResource):
             logging.error(f"Error with row {problematic_row} - {error_message}")
             raise ValidationError(error_message)
 
-    def save_instance(self, instance, is_validcreated=True, using_transactions=True, dry_run=False):
+
+    def save_instance(self, instance, is_create, row, **kwargs):
         try:
-            super(CameraResource, self).save_instance(instance, using_transactions, dry_run)
+            # Avoid duplicate keyword argument error
+            using_transactions = kwargs.pop('using_transactions', True)
+            dry_run = kwargs.pop('dry_run', False)
+
+            super().save_instance(
+                instance=instance,
+                is_create=is_create,
+                row=row,
+                **kwargs
+            )
         except IntegrityError as e:
             error_message = str(e)
-            logging.error(f"Error saving import for {instance} error is {e}")
+            logging.error(f"Error saving import for {instance}: {error_message}")
             raise ValidationError(error_message)
 
 
 
-    def after_save_instance(self, instance, using_transactions, dry_run):
+
+
+
+    def after_save_instance(self, instance,  row, **kwargs):
         # the model instance will have been saved at this point, and will have a pk
+        dry_run = kwargs.pop('dry_run', True)
+
         if not dry_run:
-            if not os.path.isdir(f'{settings.MEDIA_ROOT}/base_images/{instance.pk}'):
-                # print("directory doesnt exists")
-                os.mkdir(f'{settings.MEDIA_ROOT}/base_images/{instance.pk}')
+            if not os.path.isdir(f'{settings.MEDIA_ROOT}/reference_images/{get_directory_range(instance.pk,100)}/{instance.pk}'):
+                pathlib.Path(f'{settings.MEDIA_ROOT}/reference_images/{get_directory_range(instance.pk,100)}/{instance.pk}').mkdir(parents=True, exist_ok=True)
 
 
 

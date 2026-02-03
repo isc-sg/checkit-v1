@@ -12,6 +12,10 @@ from django.urls import reverse
 from simple_history.models import HistoricalRecords
 from django.db.models import Q
 from django.core.exceptions import ValidationError
+from main_menu.utils.file_utils import get_range_grouping
+from django.conf import settings
+from django.core.files.storage import FileSystemStorage
+
 # from encrypted_model_fields.fields import EncryptedCharField
 
 # import shutil
@@ -26,17 +30,16 @@ STATE_CHOICES = (('RUN COMPLETED', 'Finished'), ('STARTED', 'Started'), ('ERROR'
 
 
 class CameraURLFormField(FormURLField):
-    default_validators = [RegexValidator('^((http:|https:|rtsp:)\/\/'
-                                         '(.+:.+@)?(((?:(?:2(?:[0-4][0-9]|5[0-5])|'
-                                         '[0-1]?[0-9]?[0-9])\.){3}(?:(?:2([0-4][0-9]|5[0-5])|[0-1]?[0-9]?[0-9]))))'
-                                         '+(:\d+)?(\/.+)*)$')]
-
+    default_validators = [RegexValidator(r'^((http:|https:|rtsp:)\/\/'
+                                         r'(.+:.+@)?(((?:(?:2(?:[0-4][0-9]|5[0-5])|'
+                                         r'[0-1]?[0-9]?[0-9])\.){3}(?:(?:2([0-4][0-9]|5[0-5])|[0-1]?[0-9]?[0-9]))))'
+                                         r'+(:\d+)?(\/.+)*)$')]
 
 class CameraURLField(models.URLField):
-    default_validators = [RegexValidator('^((http:|https:|rtsp:)\/\/'
-                                         '(.+:.+@)?(((?:(?:2(?:[0-4][0-9]|5[0-5])|'
-                                         '[0-1]?[0-9]?[0-9])\.){3}(?:(?:2([0-4][0-9]|5[0-5])|[0-1]?[0-9]?[0-9]))))'
-                                         '+(:\d+)?(\/.+)*)$')]
+    default_validators = [RegexValidator(r'^((http:|https:|rtsp:)\/\/'
+                                         r'(.+:.+@)?(((?:(?:2(?:[0-4][0-9]|5[0-5])|'
+                                         r'[0-1]?[0-9]?[0-9])\.){3}(?:(?:2([0-4][0-9]|5[0-5])|[0-1]?[0-9]?[0-9]))))'
+                                         r'+(:\d+)?(\/.+)*)$')]
 
     def formfield(self, **kwargs):
         return super(CameraURLField, self).formfield(**{
@@ -87,6 +90,16 @@ class Camera(models.Model):
                                          validators=[MaxValueValidator(65535), MinValueValidator(0)])
     camera_username = models.CharField(max_length=32, blank=True, verbose_name="Username")
     camera_password = models.CharField(max_length=64, blank=True, verbose_name="Password")
+    camera_auth_type = models.CharField(
+        max_length=6,
+        choices=[
+            ('None', 'None'),
+            ('Basic', 'Basic'),
+            ('Digest', 'Digest')
+        ],
+        default='None',
+        verbose_name='Camera Auth Type'
+    )
     # image = models.ImageField(upload_to='base_images/')
     camera_number = models.IntegerField(null=False, blank=False, unique=True,
                                         validators=[MaxValueValidator(9999999999), MinValueValidator(1)])
@@ -155,6 +168,29 @@ class Camera(models.Model):
 
     history = HistoricalRecords(cascade_delete_history=True)
 
+
+    def clean(self):
+        if self.disable:
+            if not self.disable_reason:
+                raise ValidationError({
+                    "disable_reason": "This field is required when the camera is disabled."
+                })
+        else:
+            # Ignore/reset fields if not disabled
+            self.disable_reason = None
+            self.camera_disabled_date = None
+
+    def save(self, *args, **kwargs):
+        if self.disable and self.camera_disabled_date is None:
+            self.camera_disabled_date = timezone.now()
+
+        if not self.disable:
+            self.disable_reason = None
+            self.camera_disabled_date = None
+
+        super().save(*args, **kwargs)
+
+
     def __str__(self):
         return f'{self.camera_name} / #{self.camera_number}'
 
@@ -216,7 +252,8 @@ class ReferenceImage(models.Model):
     def get_image_filename(instance, filename):
         h = now().strftime('%H')
         # print("url is", instance.url)
-        return f'base_images/{instance.url}/{h}-{filename}'
+        directory_range = get_range_grouping(instance.id, 100)
+        return f'reference_images/{directory_range}/{instance.url}/{h}-{filename}'
 
     def get_hour(self):
         # print("reference hour is", now().strftime('%H'))
@@ -326,3 +363,74 @@ class SuggestedValues(models.Model):
     current_focus_value = models.DecimalField(max_digits=3, null=True, blank=True, decimal_places=2, default=0)
     current_light_level = models.DecimalField(max_digits=3, null=True, blank=True, decimal_places=2, default=0)
     accepted = models.BooleanField(default=True)
+
+
+
+FAILED = 'FAILED'
+IN_PROGRESS = 'IN_PROGRESS'
+COMPLETED = 'COMPLETED'
+
+PDF_PROGRESS = [
+    (FAILED, 'Failed'),
+    (IN_PROGRESS, 'In Progress'),
+    (COMPLETED, 'Completed'),
+]
+
+
+
+PASS = "PASS"
+TRIGGERED = "TRIGGERED"
+
+REPORT_TYPE = [
+    (PASS, 'Pass'),
+    (TRIGGERED, 'Triggered'),
+]
+
+
+class OverwriteStorage(FileSystemStorage):
+    def get_available_name(self, name, max_length=None):
+        if self.exists(name):
+            self.delete(name)
+        return name
+
+
+class ReportDetail(models.Model):
+    file_name = models.FileField(upload_to='pdf/', storage=OverwriteStorage())
+    start_camera_no = models.IntegerField(verbose_name="Start Camera Number")
+    end_camera_no = models.IntegerField(verbose_name="End Camera Number")
+    run_number = models.IntegerField()
+    status = models.TextField(choices=PDF_PROGRESS, max_length=32, null=True, blank=True, default=None)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(blank=True, default=timezone.now)
+    pdf_type=models.TextField(choices=REPORT_TYPE, max_length=32, null=True, blank=True, default=None)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        # db_table = 'sc_pdfdetail'
+        verbose_name = 'PDF Report Detail'
+        verbose_name_plural = 'PDF Report Details' # plural
+    def __str__(self):
+        return f'{self.pdf_type},{self.run_number}'
+    verbose_name = 'PDF Detail'
+
+class ReportStatus(models.Model):
+    run_number = models.IntegerField()
+    created_by = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    finished_at = models.DateTimeField(blank=True, default=timezone.now)
+    status = models.TextField(choices=PDF_PROGRESS, max_length=32, null=True, blank=True, default=None)
+    total_pdf_file = models.IntegerField(verbose_name="Number of files")
+    in_progress = models.IntegerField()
+    completed = models.IntegerField()
+    report_type = models.TextField(choices=REPORT_TYPE, max_length=32, null=True, blank=True, default=None)
+    
+    class Meta:
+        # db_table = 'sc_ReportStatus'
+        verbose_name='Stored Report'
+        verbose_name_plural='Stored Reports'
+
+    def __str__(self):
+        return f'{self.report_type},{self.run_number}'
+
+

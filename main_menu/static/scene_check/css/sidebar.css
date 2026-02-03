@@ -1,0 +1,80 @@
+/* Default style (large screens) */
+.sidebar-wrapper {
+    position: static;
+    width: 230px;
+    min-width: 230px;
+    height: 100vh;
+    background-color: #333;
+    color: white;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden; /* prevents double scrollbars */
+    overflow-y: auto;
+    transition: none;
+    z-index: 10000;
+    box-shadow: 1px 0 1px rgba(0, 0, 0, 0.3);
+}
+.sidebar-elements a{
+    color: white;
+    margin:10px 0 10px 0;
+}
+/* Hide the sidebar by default on small screens */
+@media (max-width: 990px) {
+    .sidebar-wrapper {
+        position: fixed;
+        top: 0;
+        left: -250px;
+        transition: left 0.3s ease-in-out;
+    }
+
+    .sidebar-wrapper.sidebar-visible {
+        left: 0;
+    }
+
+    #sidebar-toggle {
+        display: inline-block;
+    }
+}
+
+/* Hide hamburger on large screens */
+@media (min-width: 991px) {
+    #sidebar-toggle {
+        display: none;
+    }
+    .main-panel {
+        flex-grow: 1;
+        width: 100%;
+    }
+}
+
+.sidebar-wrapper h2{
+    text-align: center;
+}
+
+.sidebar a {
+    font-size: 0.95rem;
+    font-weight: 500;
+}
+
+.isc-logo img { 
+    width: 199px;
+    height: auto;
+}
+.sidebar .nav-link:hover {
+    background-color: #9fbcde;
+}
+
+
+.sidebar .nav-link.active {
+    background-color:#0F5CA0;
+    color: #fff;
+    border-radius: 6px;
+}
+
+.app-name {
+    font-size: 20px;
+}
+
+h2{
+    color:rgb(228, 224, 224);
+}

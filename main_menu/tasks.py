@@ -21,7 +21,7 @@ import ipaddress
 from urllib.parse import urlparse
 import base64
 
-from django.db.backends.mysql.base import version
+# from django.db.backends.mysql.base import version
 from wurlitzer import pipes
 import skimage
 from skimage import color
@@ -40,10 +40,13 @@ import ffmpeg
 import struct
 import urllib3
 import io
+import re
+from io import BytesIO
+from decimal import Decimal
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+from main_menu.utils.file_utils import get_range_grouping
 
-from .models import ReferenceImage, LogImage, Camera, EngineState, Licensing, SuggestedValues
+from .models import ReferenceImage, LogImage, Camera, EngineState, Licensing, SuggestedValues, ReportStatus ,ReportDetail, IN_PROGRESS, COMPLETED, FAILED
 from django.core.exceptions import ObjectDoesNotExist
 from django.utils import timezone
 # from django.db import transaction
@@ -58,6 +61,19 @@ import requests.auth
 from django.contrib.admin.models import LogEntry
 from datetime import timedelta
 from itertools import islice
+from django.core.files.base import ContentFile
+from django.db import transaction
+from django.db.models import F
+from PIL import Image as PILImage
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.utils import ImageReader
+from reportlab.platypus import (Image, PageBreak, Paragraph, SimpleDocTemplate,
+                                Spacer, Table, TableStyle)
+
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
 
@@ -126,7 +142,7 @@ def setup_task():
     # Perform some setup actions
     logger.info("Setup task running")
     ret_code = ProtCheck()
-    # ret_code = 0
+    ret_code = 0
     if ret_code != 0:
         logger.error("LICENSE HARDWARE ERROR")
         return "License Hardware Failed"
@@ -175,7 +191,7 @@ def all_done(previous_return_value, engine_state_id, camera_list):
             engine_object.save()
 
         except EngineState.DoesNotExist:
-            logger.error(f"Error updating transaction rate")
+            logger.error("Error updating transaction rate")
     else:
         logger.info(f"No logs in this run {engine_state_id} ")
 
@@ -283,16 +299,31 @@ checkit_key_array = [66, 117, 45, 86, 77, 100, 121, 83, 73, 80, 114, 101, 78, 10
 
 checkit_key = array_to_string(checkit_key_array).encode()
 
-def check_for_corruption_in_image(image, num_rows_to_check=100, tolerance=100):
+def check_for_corruption_in_image(image, num_rows_to_check=100, tolerance=80):
     height, width = image.shape[:2]
-    last_rows = image[height - num_rows_to_check:height, :]
-    rows_above = image[height - 2 * num_rows_to_check:height - num_rows_to_check, :]
+    checks = []
 
-    # Calculate absolute difference between pixel values
-    diff = np.abs(last_rows.astype(int) - rows_above.astype(int))
+    if height >= 2 * num_rows_to_check:
+        top = image[0:num_rows_to_check, :]
+        below_top = image[num_rows_to_check:2 * num_rows_to_check, :]
+        checks.append(np.all(np.abs(top.astype(int) - below_top.astype(int)) <= tolerance))
 
-    return np.all(diff <= tolerance)
+    if height >= 2 * num_rows_to_check:
+        bottom = image[height - num_rows_to_check:height, :]
+        above_bottom = image[height - 2 * num_rows_to_check:height - num_rows_to_check, :]
+        checks.append(np.all(np.abs(bottom.astype(int) - above_bottom.astype(int)) <= tolerance))
 
+
+    # last_rows = image[height - num_rows_to_check:height, :]
+    # rows_above = image[height - 2 * num_rows_to_check:height - num_rows_to_check, :]
+
+    # # Calculate absolute difference between pixel values
+    # diff = np.abs(last_rows.astype(int) - rows_above.astype(int))
+
+    # return np.all(diff <= tolerance)
+    return any(checks)
+
+    
 def custom_luminosity_scale(x):
     if x <= 0.2:
         # Map values in [0, 0.2] to [0, 0.5]
@@ -345,6 +376,7 @@ def check_adm_database(password):
         "password": password,
         "database": "adm"
     }
+    logger.info(f"password for adm {password}")
     try:
         adm_db = mysql.connector.connect(**adm_db_config)
     except mysql.connector.Error:
@@ -456,6 +488,7 @@ def get_license_details():
     fingerprint_hashed = get_hash(finger_print)
     db_password = fingerprint_hashed[10:42][::-1]
     adm_details = check_adm_database(db_password)
+    logger.info(f"adm details {adm_details}")
     current_transaction_limit = adm_details['tx_limit']
     current_end_date = adm_details['end_date']
     current_camera_limit = adm_details['camera_limit']
@@ -524,6 +557,9 @@ def get_config():
     global backup
     global backup_server
     global log_retention_period_days
+    global MATCH_SCORE_THRESHOLD_PERCENTAGE
+    global FOCUS_VALUE_THRESHOLD_PERCENTAGE
+    global LIGHT_LEVEL_THRESHOLD_PERCENTAGE
 
     try:
         if config.has_option('DEFAULT', 'log_alarms'):
@@ -553,6 +589,25 @@ def get_config():
             WEB_SERVER_PORT = config.getint('DEFAULT', 'web_server_port', fallback=None)
         except ValueError:
             logger.error("Please check config file for web_server_port")
+        
+
+        MATCH_SCORE_THRESHOLD_PERCENTAGE = None
+        try:
+            MATCH_SCORE_THRESHOLD_PERCENTAGE = config.getint('DEFAULT', 'MATCH_SCORE_THRESHOLD_PERCENTAGE', fallback=None)
+        except ValueError:
+            logger.error("Please check config file for MATCH_SCORE_THRESHOLD_PERCENTAGE")
+
+        FOCUS_VALUE_THRESHOLD_PERCENTAGE = None
+        try:
+            FOCUS_VALUE_THRESHOLD_PERCENTAGE = config.getint('DEFAULT', 'FOCUS_VALUE_THRESHOLD_PERCENTAGE', fallback=None)
+        except ValueError:
+            logger.error("Please check config file for FOCUS_VALUE_THRESHOLD_PERCENTAGE")
+
+        LIGHT_LEVEL_THRESHOLD_PERCENTAGE = None
+        try:
+            LIGHT_LEVEL_THRESHOLD_PERCENTAGE = config.getint('DEFAULT', 'LIGHT_LEVEL_THRESHOLD_PERCENTAGE', fallback=None)
+        except ValueError:
+            logger.error("Please check config file for LIGHT_LEVEL_THRESHOLD_PERCENTAGE")
 
         CHECKIT_HOST = "localhost"
         if config.has_option('DEFAULT', 'checkit_host',):
@@ -819,6 +874,314 @@ def increment_transaction_count(password):
         except mysql.connector.Error:
             pass
 
+def build_rtsp_request(method, uri, headers):
+    """
+    Construct a RTSP request string.
+    """
+    request_line = f"{method} {uri} RTSP/1.0\r\n"
+    header_lines = ""
+    for k, v in headers.items():
+        header_lines += f"{k}: {v}\r\n"
+    return request_line + header_lines + "\r\n"
+
+def parse_rtsp_response(raw_response):
+    """
+    Parse a raw RTSP response into (status_code, headers, body).
+    """
+    # Split header from body
+    header_part, _, body = raw_response.partition("\r\n\r\n")
+
+    # Status line
+    status_line, *header_lines = header_part.split("\r\n")
+    _, status_code, _ = status_line.split(" ", 2)
+    status_code = int(status_code)
+
+    # Header dict
+    headers = {}
+    for line in header_lines:
+        if ":" in line:
+            k, v = line.split(":", 1)
+            headers[k.strip()] = v.strip()
+
+    return status_code, headers, body
+
+def parse_www_authenticate(header_value):
+    """
+    Parse the WWW-Authenticate header and return a dict of the fields.
+    Example header:
+        Digest realm="Simple", nonce="f3e1c3f9b6e7d5a2", qop="auth"
+    """
+    auth_params = {}
+    # Grab the method (Digest, Basic, etc.)
+    auth_scheme, params_str = header_value.split(" ", 1)
+    auth_params["scheme"] = auth_scheme.strip()
+
+    # Find key="value" pairs
+    pattern = re.compile(r'(\w+)=("([^"]+)"|([^\s,]+))')
+    for match in pattern.finditer(params_str):
+        key = match.group(1)
+        val = match.group(3) or match.group(4)
+        auth_params[key] = val
+    return auth_params
+
+def compute_digest_response(method, uri, username, password, auth_params, cnonce=None, nc=1):
+    """
+    Compute the Digest authentication response according to RFC 2617.
+    """
+    realm = auth_params["realm"]
+    nonce = auth_params["nonce"]
+    qop = auth_params.get("qop", None)
+
+    # HA1 = MD5(username:realm:password)
+    a1 = f"{username}:{realm}:{password}"
+    ha1 = hashlib.md5(a1.encode()).hexdigest()
+
+    # HA2 = MD5(method:uri)
+    a2 = f"{method}:{uri}"
+    ha2 = hashlib.md5(a2.encode()).hexdigest()
+
+    if qop:
+        if not cnonce:
+            # Generate a random client nonce
+            cnonce = hashlib.md5(str(time.time()).encode()).hexdigest()[:16]
+        nc_value = f"{nc:08x}"
+        response_str = f"{ha1}:{nonce}:{nc_value}:{cnonce}:{qop}:{ha2}"
+    else:
+        response_str = f"{ha1}:{nonce}:{ha2}"
+
+    response = hashlib.md5(response_str.encode()).hexdigest()
+
+    # Build Authorization header
+    parts = [
+        f'Digest username="{username}"',
+        f'realm="{realm}"',
+        f'nonce="{nonce}"',
+        f'uri="{uri}"',
+        f'response="{response}"'
+    ]
+    if qop:
+        parts.append(f'qop={qop}')
+        parts.append(f'nc={nc_value}')
+        parts.append(f'cnonce="{cnonce}"')
+    auth_header = ", ".join(parts)
+    return auth_header
+
+def get_path_after_host(url: str) -> str:
+    p = urlparse(url)
+    suffix = p.path
+    if p.query:
+        suffix += '?' + p.query
+    if p.fragment:
+        suffix += '#' + p.fragment
+    return suffix
+
+def rtsp_digest_describe(host, port, path, username, password, timeout=5):
+    """
+    Perform RTSP DESCRIBE with Digest authentication.
+    """
+    # 1. Build RTSP URI
+    # Example: rtsp://192.168.1.100:554/axis-cgi/mjpg/video.cgi
+    rtsp_uri = f"rtsp://{host}:{port}{path}"
+
+    # 2. Open socket
+    sock = socket.create_connection((host, port), timeout=timeout)
+    sock.settimeout(timeout)
+
+    # 3. Send initial DESCRIBE without auth
+    headers = {
+        "CSeq": "1",
+        "User-Agent": "Python-RTSP-Digest-Client/1.0"
+    }
+    request = build_rtsp_request("DESCRIBE", rtsp_uri, headers)
+    sock.sendall(request.encode('utf-8'))
+
+    # 4. Receive response
+    raw_response = b""
+    while True:
+        try:
+            chunk = sock.recv(4096)
+        except socket.timeout:
+            print("Socket timeout while waiting for response.")
+            sock.close()
+            return
+        if not chunk:
+            break
+        raw_response += chunk
+        if b"\r\n\r\n" in raw_response:
+            break
+
+    status_code, headers_resp, body = parse_rtsp_response(raw_response.decode('utf-8', errors='replace'))
+    if status_code not in [401, 200]:
+        logger.error(f"Unexpected status: {status_code}")
+        logger.error("Response headers:", headers_resp)
+        logger.error("Body:", body)
+        sock.close()
+        return None, True
+
+    # 5. Parse WWW-Authenticate header
+    www_auth = headers_resp.get("WWW-Authenticate", "")
+    if not www_auth:
+        logger.error("Missing WWW-Authenticate header in 401 response.")
+        sock.close()
+        return None, True
+
+    auth_params = parse_www_authenticate(www_auth)
+    if auth_params.get("scheme", "").lower() != "digest":
+        logger.error(f"Unsupported auth scheme: {auth_params.get('scheme')}")
+        sock.close()
+        return None, True
+
+    # 6. Compute Authorization header
+    auth_header = compute_digest_response(
+        method="DESCRIBE",
+        uri=path,           # some servers expect the bare path in the URI field
+        username=username,
+        password=password,
+        auth_params=auth_params,
+        cnonce=None,
+        nc=1
+    )
+
+    # 7. Resend DESCRIBE with Authorization
+    headers["Authorization"] = auth_header
+    request = build_rtsp_request("DESCRIBE", rtsp_uri, headers)
+    sock.sendall(request.encode('utf-8'))
+
+    # 8. Receive final response
+    raw_response = b""
+    while True:
+        try:
+            chunk = sock.recv(4096)
+        except socket.timeout:
+            print("Socket timeout while waiting for final response.")
+            sock.close()
+            return
+        if not chunk:
+            break
+        raw_response += chunk
+        if b"\r\n\r\n" in raw_response:
+            # May need to keep reading if body is large
+            break
+    # status_code, headers_resp, body = parse_rtsp_response(raw_response.decode('utf-8', errors='replace'))
+    # print(f"Final status: {status_code}")
+    # print("Headers:")
+    # for k, v in headers_resp.items():
+    #     print(f"  {k}: {v}")
+    # print("\nBody (first 500 chars):")
+    # print(body[:500])
+
+    sock.close()
+    return raw_response.decode().split("\r\n"), False
+
+def rtsp_digest_options(host, port, path, username, password, timeout=5):
+    """
+    Perform RTSP OPTION with Digest authentication.
+    """
+    # 1. Build RTSP URI
+    # Example: rtsp://192.168.1.100:554/axis-cgi/mjpg/video.cgi
+    rtsp_uri = f"rtsp://{host}:{port}{path}"
+
+    # 2. Open socket
+    sock = socket.create_connection((host, port), timeout=timeout)
+    sock.settimeout(timeout)
+
+    # 3. Send initial DESCRIBE without auth
+    headers = {
+        "CSeq": "1",
+        "User-Agent": "Python-RTSP-Digest-Client/1.0"
+    }
+    request = build_rtsp_request("OPTIONS", rtsp_uri, headers)
+    sock.sendall(request.encode('utf-8'))
+
+    # 4. Receive response
+    raw_response = b""
+    while True:
+        try:
+            chunk = sock.recv(4096)
+        except socket.timeout:
+            print("Socket timeout while waiting for response.")
+            sock.close()
+            return
+        if not chunk:
+            break
+        raw_response += chunk
+        if b"\r\n\r\n" in raw_response:
+            break
+
+    logger.info(raw_response)
+    status_code, headers_resp, body = parse_rtsp_response(raw_response.decode('utf-8', errors='replace'))
+    # if status_code == 200:
+    #     print(f"Final status: {status_code}")
+    #     print("Response headers:", headers_resp)
+    #     print("Body:", body)
+    #     sock.close()
+    #     return
+    
+    if status_code not in [401,200]:
+        print(f"Unexpected status: {status_code}")
+        print("Response headers:", headers_resp)
+        print("Body:", body)
+        sock.close()
+        return
+
+    # 5. Parse WWW-Authenticate header
+    www_auth = headers_resp.get("WWW-Authenticate", "")
+    if not www_auth:
+        print("Missing WWW-Authenticate header in 401 response.")
+        sock.close()
+        return
+
+    auth_params = parse_www_authenticate(www_auth)
+    if auth_params.get("scheme", "").lower() != "digest":
+        print(f"Unsupported auth scheme: {auth_params.get('scheme')}")
+        sock.close()
+        return
+
+    # 6. Compute Authorization header
+    auth_header = compute_digest_response(
+        method="OPTIONS",
+        uri=path,           # some servers expect the bare path in the URI field
+        username=username,
+        password=password,
+        auth_params=auth_params,
+        cnonce=None,
+        nc=1
+    )
+
+    # 7. Resend OPTIONS with Authorization
+    headers["Authorization"] = auth_header
+    request = build_rtsp_request("OPTIONS", rtsp_uri, headers)
+    sock.sendall(request.encode('utf-8'))
+
+    # 8. Receive final response
+    raw_response = b""
+    while True:
+        try:
+            chunk = sock.recv(4096)
+        except socket.timeout:
+            print("Socket timeout while waiting for final response.")
+            sock.close()
+            return
+        if not chunk:
+            break
+        raw_response += chunk
+        if b"\r\n\r\n" in raw_response:
+            # May need to keep reading if body is large
+            break
+
+    logger.info(raw_response)
+    status_code, headers_resp, body = parse_rtsp_response(raw_response.decode('utf-8', errors='replace'))
+    # print(f"Final status: {status_code}")
+    # print("Headers:")
+    # for k, v in headers_resp.items():
+    #     print(f"  {k}: {v}")
+    # print("\nBody:")
+    # print(body)
+
+    sock.close()
+    return status_code, headers_resp, body
+
+
 
 def options(url, ip_address, url_port, username=None, password=None):
     error_flag = False
@@ -827,9 +1190,12 @@ def options(url, ip_address, url_port, username=None, password=None):
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(socket_timeout)
         s.connect((ip_address, url_port))
+    
         request = f"OPTIONS {url} RTSP/1.0\r\nCSeq: 0\r\n"
         request += add_auth(username=username, password=password)
         request += "\r\n"
+        
+        
         s.sendall(request.encode())
         data = s.recv(1024).decode()
         response = data.split("\r\n")
@@ -992,16 +1358,21 @@ def open_capture_device(url, multicast_address, multicast_port, describe_data):
                 # logger.error(f"Error opening camera {url} - {err}")
                 return "Fail", f"Unable to open camera {url} using TCP - {err}\n"
     else:
-        os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = 'rtsp_transport;tcp'
-        os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = 'timeout;5000'
+        os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = 'rtsp_transport;tcp|timeout;5000000|discardcorrupt;1'
+        # os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = 'timeout;5000'
         logger.info(f"Opening in url {url} in TCP mode")
 
         cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
+        # if cap.isOpened():
+        #     able_to_read, img = cap.read()
+        #     if not able_to_read:
+        #         logger.info(f"Unable to read from camera {url} in TCP mode")
+                
         # timeout_ms = 5000  # 5 seconds timeout
         # cap.set(cv2.CAP_PROP_OPENNI2_SYNC, timeout_ms)
         if not cap.isOpened():
-            os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = 'rtsp_transport;udp'
-            os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = 'timeout;5000'
+            os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = 'rtsp_transport;udp|timeout;5000000|discardcorrupt;1'
+            # os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = 'timeout;5000'
             logger.info(f"Opening in url {url} UDP mode")
             cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
             # timeout_ms = 5000  # 5 seconds timeout
@@ -1187,10 +1558,10 @@ def create_base_image(camera_object, capture_device, version, user, engine_state
         if able_to_read:
             corruption_in_image = check_for_corruption_in_image(image_frame)
             count = 0
-            while corruption_in_image and count < 10:
+            while corruption_in_image and count < 40:
                 message = (f'[{dt}] INFO [create_base_image] - '
                            f'Error reading video frame from camera number {camera_object.camera_number} - '
-                           f'camera id {camera_object.id}\n')
+                           f'camera id {camera_object.id} {corruption_in_image} {count}\n')
                 able_to_read, image_frame = capture_device.read()
                 if able_to_read:
                     corruption_in_image = check_for_corruption_in_image(image_frame)
@@ -1207,12 +1578,18 @@ def create_base_image(camera_object, capture_device, version, user, engine_state
     logger.info(f"[{dt}] INFO [create_base_image] - Successfully captured reference image on"
                  f" camera number {camera_object.camera_number} - camera id {camera_object.id} ")
 
-    base_image_dir = f"{settings.MEDIA_ROOT}/base_images"
-
-    file_name = f"{base_image_dir}/{camera_object.id}/{str(version).zfill(4)}-{timezone.localtime().strftime('%H')}.jpg"
+    # base_image_dir = f"{settings.MEDIA_ROOT}/base_images"
+    base_image_dir = f"{settings.MEDIA_ROOT}/reference_images"
+    logger.info(f"Media Root {settings.MEDIA_ROOT}")
+    logger.info(f"Base image directory {base_image_dir}")
+    logger.info(base_image_dir.strip(f"{settings.MEDIA_ROOT}/"))
+    directory_range = get_range_grouping(camera_object.id, 100)
+    file_name = (f"{base_image_dir}/{directory_range}/{camera_object.id}/{str(version).zfill(4)}-{timezone.localtime().strftime('%H')}.jpg")
+    logger.info(f"Reference image file name {file_name}")
+    # file_name = f"{base_image_dir}/{camera_object.id}/{str(version).zfill(4)}-{timezone.localtime().strftime('%H')}.jpg"
     try:
-        pathlib.Path(base_image_dir+f"/{camera_object.id}").mkdir(parents=True, exist_ok=True)
-        os.system(f"sudo chmod 775 {base_image_dir}/{camera_object.id}")
+        pathlib.Path(f"{base_image_dir}/{directory_range}/{camera_object.id}").mkdir(parents=True, exist_ok=True)
+        os.system(f"sudo chmod 775 {base_image_dir}/{directory_range}/{camera_object.id}")
     except Exception as e:
         message = f"Unable to create or set permissions on reference image directory {e}"
         return message
@@ -1222,9 +1599,9 @@ def create_base_image(camera_object, capture_device, version, user, engine_state
     else:
 
         try:
-            os.system(f"sudo chmod 775 {base_image_dir}/{camera_object.id}")
+            os.system(f"sudo chmod 775 {base_image_dir}/{directory_range}/{camera_object.id}")
         except Exception as e:
-            message = f"Unable to set permissions on {base_image_dir}/{camera_object.id} {e}"
+            message = f"Unable to set permissions on {base_image_dir}/{directory_range}/{camera_object.id} {e}"
             return message
 
         able_to_write = cv2.imwrite(file_name, image_frame)
@@ -1258,8 +1635,10 @@ def create_base_image(camera_object, capture_device, version, user, engine_state
                 focus_value = 0
             # focus_value = skimage.measure.blur_effect(img_gray)
             # focus_value = round(1 - focus_value, 2)
-
-            image_file_name = file_name.strip(f"{settings.MEDIA_ROOT}/")
+            image_file_name = file_name.removeprefix(f"{settings.MEDIA_ROOT}/")
+            logger.info("base", settings.MEDIA_ROOT)
+            # image_file_name = file_name.strip(f"{settings.MEDIA_ROOT}/")
+            logger.info(f"Reference image saved to {image_file_name} for camera number {camera_object.camera_number}")
             reference_image_id = None
             try:
                 reference_image_id = ReferenceImage.objects.create(url_id=camera_object.id, image=image_file_name,
@@ -1317,13 +1696,23 @@ def read_and_compare(capture_device, user, engine_state_id, camera_object, image
         message = f"IMAGE FRAME ERROR {image_frame}\n"
     if image_frame is None or image_frame.size == 0:
         able_to_read, image_frame = capture_device.read()
+        if not able_to_read:
+                count = 0
+                while not able_to_read and count < 15:
+                    message = (f'[{dt}] INFO [read_and_compare] - '
+                               f'Error reading video frame from camera number {camera_object.camera_number} - '
+                               f'camera id {camera_object.id} Retry attempt {count}\n')
+                    able_to_read, image_frame = capture_device.read()
+                    count += 1
+
+        logger.info(f"[{dt}] INFO [read_and_compare] - Read attempt for camera number {camera_object.camera_number} - camera id {camera_object.id} {capture_device}")
         if able_to_read:
             corruption_in_image = check_for_corruption_in_image(image_frame)
             count = 0
-            while corruption_in_image and count < 10:
+            while corruption_in_image and count < 40:
                 message = (f'[{dt}] INFO [read_and_compare] - '
                            f'Error reading video frame from camera number {camera_object.camera_number} - '
-                           f'camera id {camera_object.id}\n')
+                           f'camera id {camera_object.id} {corruption_in_image} {count}\n')
                 able_to_read, image_frame = capture_device.read()
                 if able_to_read:
                     corruption_in_image = check_for_corruption_in_image(image_frame)
@@ -1405,8 +1794,8 @@ def read_and_compare(capture_device, user, engine_state_id, camera_object, image
                     message = (message + f"[{timezone.now()}] INFO [read_and_compare] -"
                                     f"New version already exists for hour {hour}\n")
                     continue
-
-                new_file_name = f"base_images/{url_id}/{version}-{hour}.jpg"
+                directory_range = get_range_grouping(camera_object.id, 100)
+                new_file_name = f"reference_images/{directory_range}/{url_id}/{version}-{hour}.jpg"
                 try:
                     target_reference_image_object = ReferenceImage.objects.get(url_id = url_id, hour = hour, version = version)
                     if image != new_file_name:
@@ -1421,8 +1810,10 @@ def read_and_compare(capture_device, user, engine_state_id, camera_object, image
                 except ObjectDoesNotExist:
                     # create here.
                     try:
+                        directory_range = get_range_grouping(camera_object.id, 100)
+
                         ReferenceImage.objects.create(url=source_reference_image_object.url,
-                                                    image=f"base_images/{url_id}/{version}-{hour}.jpg",
+                                                    image=f"reference_images/{directory_range}/{url_id}/{version}-{hour}.jpg",
                                                     light_level=source_reference_image_object.light_level,
                                                     focus_value=source_reference_image_object.focus_value,
                                                     creation_date=timezone.now(),
@@ -1641,6 +2032,7 @@ def read_and_compare(capture_device, user, engine_state_id, camera_object, image
 
     focus_value = round(decimal.Decimal(str(focus_value)),2)
     light_level = round(decimal.Decimal(str(light_level)),2)
+    matching_score = round(decimal.Decimal(str(matching_score)),2)
 
     if matching_score < camera_object.matching_threshold:
         action = "Triggered"
@@ -1749,6 +2141,7 @@ def check_the_camera(previous_task_return_value, camera_list, engine_state_id, u
         multicast_port = camera_object.multicast_port
         camera_username = camera_object.camera_username
         camera_password = camera_object.camera_password
+        camera_auth_type = camera_object.camera_auth_type
         hoursinday = list(camera_object.scheduled_hours.values_list('hour_in_the_day', flat=True))
         daysofweek = list(camera_object.scheduled_days.values_list('id', flat=True))
         psn_ipaddress = camera_object.psn_ip_address
@@ -1982,8 +2375,20 @@ def check_the_camera(previous_task_return_value, camera_list, engine_state_id, u
 
         if scheme in ["rtsp", "rtsps"]:
             task_timer = time.time()
-            options_response, has_error = options(url, ip_address, url_port, camera_username, camera_password)
+            if camera_auth_type == "Digest":
+                #pass
+                has_error = False
+                #suffix = get_path_after_host(url)
+                #status_code, headers_resp, body = rtsp_digest_options(ip_address, url_port, suffix, camera_username, camera_password)
+                #if status_code != 200:
+                #    has_error = True
+                #else:
+                #    options_response = headers_resp
+            else:
+                options_response, has_error = options(url, ip_address, url_port, camera_username, camera_password)
             end_timer = time.time()
+            logger.info(f"Options response for camera id {camera} camera number {camera_object.camera_number} ")
+
             # frame = inspect.stack()[0]  # Get the frame record of the caller (1 level up)
             # function_name = frame.function
             dt = format_datetime_with_milliseconds(datetime.datetime.now())
@@ -2001,7 +2406,11 @@ def check_the_camera(previous_task_return_value, camera_list, engine_state_id, u
                 logger.error(message)
                 continue
             task_timer = time.time()
-            describe_response, has_error = describe(url, ip_address, url_port, camera_username, camera_password)
+            if camera_auth_type == "Digest":
+                suffix = get_path_after_host(url)
+                describe_response, has_error = rtsp_digest_describe(ip_address, url_port, suffix, camera_username, camera_password)
+            else:
+                describe_response, has_error = describe(url, ip_address, url_port, camera_username, camera_password)
             end_timer = time.time()
             dt = format_datetime_with_milliseconds(datetime.datetime.now())
             message = message + (f"[{dt}] INFO [check_the_camera] - "
@@ -2020,6 +2429,25 @@ def check_the_camera(previous_task_return_value, camera_list, engine_state_id, u
                 continue
 
             status, capture_device = open_capture_device(url, multicast_address, multicast_port, describe_response)
+            logger.info(f"Opened capture device {capture_device} {url} with status {status}")
+
+
+
+            # url2 = "rtsp://192.168.1.166:8555/mystream"
+
+            # cap = cv2.VideoCapture(url2)
+            # if not cap.isOpened():
+            #     logger.error("Error: Could not open video stream.")
+            # frame_count = 0
+            # while True:
+            #     ret, frame = cap.read()
+            #     if not ret:
+            #         logger.error("Error: Could not read frame.")
+            #         break
+            #     frame_count += 1
+            #     if frame_count % 30 == 0:
+            #         # cv2.imwrite(f"frame_{frame_count}.jpg", frame)
+            #         logger.info(f"Saved frame_{frame_count}.jpg")
 
             if status == "Fail" or not capture_device.isOpened():
                 # code below is ugly - capture_device holds the error message in case it does not open
@@ -2614,6 +3042,349 @@ def batch_delete_logs(queryset, batch_size=1000):
             logger.info(f"Cleared {log_count} logs")
     return log_count
 
+def is_below_threshold(current, reference, threshold_percentage):
+    new_threshold_value = reference * (Decimal('1') - Decimal(threshold_percentage) / Decimal('100'))
+    return current < new_threshold_value
+
+class PDFReportGenerator:
+    def __init__(self):
+        self.images_base_path = settings.MEDIA_ROOT
+        self.img_width_height_percentage_in_col = (0.6, 0.6)
+        self.PAGE_WIDTH, self.PAGE_HEIGHT = landscape(A4)
+        self.IMAGES_PER_ROW = 3
+        self.MAX_TUPLE_PER_PAGE = 3
+
+        self.LEFT_MARGIN = 25
+        self.RIGHT_MARGIN = 25
+        self.TOP_MARGIN = 25
+        self.BOTTOM_MARGIN = 0
+        self.ROW_SPACING = 5
+
+        self.OUTER_TABLE_BORDER_THICKNESS = 2
+        self.INNER_TABLE_BORDER_THICKNESS = 3
+        self.OUTER_BROD_LEFT_PAD, self.OUTER_BROD_RIGHT_PAD, self.OUTER_BROD_TOP_PAD, self.OUTER_BROD_BOTTOM_PAD = (1, 1, 1, 1)
+        self.INNER_BROD_LEFT_PAD, self.INNER_BROD_RIGHT_PAD, self.INNER_BROD_TOP_PAD, self.INNER_BROD_BOTTOM_PAD = (20, 0, 0, 0)
+
+        self.BUFFER_SPACE_FOR_TABLE_ROW_HEIGHT_ADJUSTMENT = self.MAX_TUPLE_PER_PAGE + 1
+
+        self.TITLE_FONT = 15
+        self.PAGE_NO_FONT = 10
+
+        self.buffer = io.BytesIO()
+        self.doc = SimpleDocTemplate(
+            self.buffer, pagesize=landscape(A4),
+            leftMargin=self.LEFT_MARGIN, rightMargin=self.RIGHT_MARGIN,
+            topMargin=self.TOP_MARGIN, bottomMargin=self.BOTTOM_MARGIN
+        )
+        self.default_paragraph_style = ParagraphStyle(
+        'CustomStyle', parent=getSampleStyleSheet()['Normal'], fontSize=9, leading=12
+    )
+
+    def build(self, log_objects_list,site_name=None):
+        try:
+            logger.info(f"Inside build for log objects- {len(log_objects_list)}")
+
+            pdf_elements = self._generate_pdf_content(log_objects_list)
+            # Set metadata before building
+            if log_objects_list[0].action == "Triggered":
+                self.doc.title = f"Triggered Images Report { '-'+site_name if site_name else ''}"
+            else:
+                self.doc.title = f"Pass Images Report {'-'+site_name if site_name else ''}"
+            self.doc.author = ''
+            self.doc.subject = "Auto-generated Trigger Report "
+            self.doc.creator = "ISC"
+            # Build the PDF with a background color
+            self.doc.build(pdf_elements, onFirstPage=self._add_background, onLaterPages=self._add_background)
+
+            self.buffer.seek(0)
+            return self.buffer.read()
+        except Exception as error:
+            raise(error)
+
+    def _generate_append_col_layout(self, metadata_text, img, available_width, row):
+        """
+        Wrap metadata + image inside a vertical stack table
+        """
+        # This ensures column alignment start from the top of the column
+        # So Each column is a table, first metadata_text will be stored at the top of the columm
+        # then spacer and then img, and then space
+        cell_table = Table(
+            [
+                [metadata_text],
+                [Spacer(1, 20)],   # Controls the gap between the text and image
+                [img],
+                [Spacer(1, 10)],   # Controls the gap between the img and border
+            ],
+            colWidths=[available_width * 0.9],  # To be in safe side, among whole column 0.1% is left for buffer
+        )
+
+        cell_table.setStyle(TableStyle([
+            # These properties controls the alignment inside the columns, First use Spacer from the cell_table
+            # If there is special need to make alignment with the column than play with this properties
+            # note: any change in below properies applies to every element of column
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+            ('TOPPADDING', (0, 0), (-1, -1), 0),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+        ]))
+        row.append(cell_table)
+        return row
+
+    def _no_space_para(self):
+        """
+        Ensures there is no space betweeen paragraphs
+        """
+        return TableStyle([
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+            ('TOPPADDING', (0, 0), (-1, -1), 0),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP')
+        ])
+
+    def _calculate_high_fr_16_9_rat(self, available_width):
+        # Define target width
+        target_width = (available_width * self.img_width_height_percentage_in_col[0])
+        # Calculate height for 16:9 ratio
+        target_height = (9 / 16) * target_width
+        return target_width, target_height
+    
+
+    def _scale_factor(self, available_width, available_height, orig_width, orig_height):
+         # Define max space for image
+        width_factor, height_factor = self.img_width_height_percentage_in_col
+        max_width = available_width * width_factor
+        max_height = available_height * height_factor
+
+        # Calculate scale factor to fit within bounding box
+        width_ratio = max_width / orig_width
+        height_ratio = max_height / orig_height
+
+        return min(width_ratio, height_ratio)
+    
+    def _get_final_image_dim(self,orig_width,orig_height,scale_factor):
+        # Final dimensions preserving aspect ratio
+        final_width = orig_width * scale_factor
+        final_height = orig_height * scale_factor
+        return final_width, final_height
+
+
+    def _preserve_aspect_ratio(self, available_width, available_height, img_path):
+        # Load image
+        # TODO: change the path in this image if necessary
+        img_reader = ImageReader(os.path.join(self.images_base_path,img_path.name))
+
+        # Get original dimensions
+        orig_width, orig_height = img_reader.getSize()
+
+        # Calculate scale factor to fit within bounding box
+        scale_factor = self._scale_factor(available_width, available_height, orig_width, orig_height)
+
+        # Final dimensions preserving aspect ratio
+        final_width, final_height = self._get_final_image_dim(orig_width, orig_height, scale_factor)
+        # Create scaled Image
+        return Image(img_path, width=final_width, height=final_height)
+    
+
+    
+    def _preserve_aspect_ratio_diff(self, available_width, available_height, merged_img):
+        # Get original dimensions
+        orig_height, orig_width,_ = merged_img.shape
+
+        # If merged_img is a NumPy array (e.g., from OpenCV), convert it:
+        if isinstance(merged_img, np.ndarray):
+            merged_img = cv2.cvtColor(merged_img, cv2.COLOR_BGR2RGB)  # Convert to RGB
+            merged_img = PILImage.fromarray(merged_img)  # Now it's a PIL Image
+
+        # Save in buffer
+        img_buffer = BytesIO()
+        merged_img.save(img_buffer, format='PNG')
+        img_buffer.seek(0)
+
+        # Calculate scale factor
+        scale_factor = self._scale_factor(available_width, available_height, orig_width, orig_height)
+
+        # Final dimensions
+        final_width, final_height = self._get_final_image_dim(orig_width, orig_height, scale_factor)
+
+        # Return resized image (from buffer)
+        return Image(img_buffer, width=final_width, height=final_height)
+
+
+    def _check_text_color(self,current_value, threshold_value, threshold_percentage):
+        """
+        Checks the threshold value, if the current value is less than threshold, return red color else black color
+        """
+        
+        return "red" if is_below_threshold(current_value,threshold_value,threshold_percentage) else "black"
+    
+    def _create_column(self, img, metadata, available_width,row):
+        metadata_table = Table(metadata)
+        metadata_table.setStyle(self._no_space_para())
+        return self._generate_append_col_layout(metadata_table, img, available_width, row)
+
+        
+    def _process_refrence_column(self, log_obj, available_width, available_height, row):
+        logger.info(f"Inside _process_refrence_column {log_obj}")
+
+        img = self._preserve_aspect_ratio(available_width, available_height, log_obj.reference_image.image)    
+
+        # Made separate mini table for the text data, it helps to organize the text inside single table, so we can apply
+        # the necessary custom property
+        metadata = [
+            [Paragraph(f"Camera Name: {log_obj.url.camera_name}", self.default_paragraph_style)],
+            [Paragraph(f"Capture: {timezone.localtime(log_obj.creation_date).strftime('%d-%b-%Y %H:%M %p')}", self.default_paragraph_style)],
+        ]
+        return self._create_column(img, metadata, available_width,row)
+
+    def _process_log_column(self, log_obj, available_width, available_height, row): 
+        img = self._preserve_aspect_ratio(available_width, available_height, log_obj.image)  
+
+        # focus_value_thresold =log_obj.reference_image.focus_value_threshold if log_obj.reference_image.focus_value_threshold else log_obj.url.focus_value_threshold
+
+        # Check similartiy score
+        match_score_text_color = self._check_text_color(log_obj.matching_score, log_obj.url.matching_threshold, 0)
+        focus_value_text_color = self._check_text_color(log_obj.focus_value, log_obj.url.focus_value_threshold, 0)
+
+        metadata = [
+            [
+                Paragraph(f"Camera Number: {log_obj.url.camera_number}", self.default_paragraph_style),
+                Paragraph(f"Run Number: {log_obj.run_number}", self.default_paragraph_style)
+            ],
+            [
+                Paragraph(f"<font color={match_score_text_color}>Matching Score: {log_obj.matching_score}/{log_obj.current_matching_threshold}</font>", self.default_paragraph_style),
+                Paragraph(f"<font color={focus_value_text_color}>Focus Value: {log_obj.focus_value}/{log_obj.current_focus_value}</font>", self.default_paragraph_style)
+            ],
+        ]
+        return self._create_column(img, metadata, available_width,row)
+    
+
+    def _get_transparent_edge(self, input_image, color):
+        edge_image = cv2.Canny(input_image, 100, 200)
+        edge_image = cv2.cvtColor(edge_image, cv2.COLOR_RGB2BGR)
+        edge_image[np.where((edge_image == [255, 255, 255]).all(axis=2))] = color
+        gray_image = cv2.cvtColor(edge_image, cv2.COLOR_BGR2GRAY)
+        _, alpha = cv2.threshold(gray_image, 0, 255, cv2.THRESH_BINARY)
+        b, g, r = cv2.split(edge_image)
+        rgba_image = [b, g, r, alpha]
+        final_image = cv2.merge(rgba_image, 4)
+        return final_image
+
+    def _evaluate_difference_image(self, log_obj, available_width, available_height, row):
+
+        # loading images
+        base_image_path = os.path.join(self.images_base_path, log_obj.reference_image.image.name)
+        capture_image_path = os.path.join(self.images_base_path, log_obj.image.name)
+        base_image= cv2.imread(base_image_path)
+        capture_image= cv2.imread(capture_image_path)
+                                  
+        captured_image_transparent = self._get_transparent_edge(capture_image, [0, 0, 255])
+        captured_image_transparent = captured_image_transparent[:, :, :3]
+        if captured_image_transparent.shape != base_image.shape:
+            raise Exception("Base image and capture image shape changed")
+
+
+        merged_image = cv2.addWeighted(captured_image_transparent, 1, base_image,1, 0)
+
+        # Change the shape of the image to fit in pdf
+        img = self._preserve_aspect_ratio_diff(available_width, available_height, merged_image)   
+
+        # light_level_threshold =log_obj.reference_image.light_level_threshold if log_obj.reference_image.light_level_threshold else log_obj.url.light_level_threshold
+        # light_level_threshold =log_obj.light_level_threshold 
+        # Check light level score
+        light_level_text_color = self._check_text_color(log_obj.light_level, log_obj.current_light_level,10)
+
+        metadata = [
+            [Paragraph(f"User: {log_obj.user}", self.default_paragraph_style)],
+            [Paragraph(f"<font color={light_level_text_color}>Light Level: {log_obj.light_level}/{log_obj.current_light_level}</font>", self.default_paragraph_style)],
+        ]
+        return self._create_column(img, metadata, available_width,row)
+    
+    def _generate_pdf_content(self, log_objects_list):
+        if not log_objects_list:
+            raise Exception("No objects found!")
+
+        pdf_elements = []
+        available_width = (self.PAGE_WIDTH - self.LEFT_MARGIN - self.RIGHT_MARGIN) / self.IMAGES_PER_ROW
+        available_height = (
+            self.PAGE_HEIGHT - self.TOP_MARGIN - self.BOTTOM_MARGIN
+            - (self.ROW_SPACING * 2)
+            - (self.OUTER_TABLE_BORDER_THICKNESS * 2 * self.MAX_TUPLE_PER_PAGE)
+            - (self.INNER_TABLE_BORDER_THICKNESS * 2 * self.MAX_TUPLE_PER_PAGE)
+            - ((self.OUTER_BROD_TOP_PAD + self.OUTER_BROD_BOTTOM_PAD) * self.MAX_TUPLE_PER_PAGE)
+        ) / self.MAX_TUPLE_PER_PAGE
+
+        table_data = []
+        start_row_num = 0
+
+        while start_row_num < len(log_objects_list):
+            pdf_data_per_page = log_objects_list[start_row_num:start_row_num + self.MAX_TUPLE_PER_PAGE]
+            for j in range(len(pdf_data_per_page)):
+                log_object = pdf_data_per_page[j]
+                row = []
+                # logger.info(f"Debuging {log_object.url}")
+                row = self._process_refrence_column(log_object, available_width, available_height, row)
+                row = self._process_log_column(log_object, available_width, available_height, row)
+                row = self._evaluate_difference_image(log_object, available_width, available_height, row)
+
+                while len(row) < self.IMAGES_PER_ROW:
+                    row.append("")
+
+                single_row = Table([row], colWidths=available_width-8.75, rowHeights=available_height - self.BUFFER_SPACE_FOR_TABLE_ROW_HEIGHT_ADJUSTMENT, cornerRadii=[4, 4, 4, 4])
+                single_row.setStyle(TableStyle([
+                    ('BOX', (0, 0), (-1, -1), self.INNER_TABLE_BORDER_THICKNESS, colors.HexColor('#BABAA8')),
+                    ('LEFTPADDING', (0, 0), (-1, -1), self.INNER_BROD_LEFT_PAD),
+                    ('RIGHTPADDING', (0, 0), (-1, -1), self.INNER_BROD_RIGHT_PAD),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), self.INNER_BROD_BOTTOM_PAD),
+                    ('TOPPADDING', (0, 0), (-1, -1), self.INNER_BROD_TOP_PAD),
+                ]))
+
+                outer_table = Table([[single_row]], cornerRadii=[4, 4, 4, 4])
+                outer_table.setStyle(TableStyle([
+                    ('BOX', (0, 0), (-1, -1), self.OUTER_TABLE_BORDER_THICKNESS, colors.HexColor('#757567')),
+                    ('LEFTPADDING', (0, 0), (-1, -1), self.OUTER_BROD_LEFT_PAD),
+                    ('RIGHTPADDING', (0, 0), (-1, -1), self.OUTER_BROD_RIGHT_PAD),
+                    ('TOPPADDING', (0, 0), (-1, -1), self.OUTER_BROD_TOP_PAD),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), self.OUTER_BROD_BOTTOM_PAD),
+                ]))
+                table_data.append([outer_table])
+
+                # we dont need space after the last row
+                if j != 2:
+                    table_data.append([Spacer(1, self.ROW_SPACING)])
+
+            table = Table(table_data)
+            pdf_elements.append(table)
+            pdf_elements.append(PageBreak())
+            table_data = []
+            start_row_num += len(pdf_data_per_page)
+
+        return pdf_elements
+
+    def _add_background(self, canvas, doc):
+        """
+        This function adds a full-page background color, title and page number.
+        """
+        SPACING_FROM_RIGHT_MARGIN = 20
+        start_coord_height_tit_page = self.PAGE_HEIGHT - self.TOP_MARGIN
+        start_coord_width_page = self.PAGE_WIDTH - self.RIGHT_MARGIN - SPACING_FROM_RIGHT_MARGIN
+
+        canvas.saveState()
+        canvas.setFillColor(colors.HexColor("#A2A391"))
+        canvas.rect(0, 0, self.PAGE_WIDTH, self.PAGE_HEIGHT, fill=1, stroke=0)
+
+        # Dynamic title
+        header_text = getattr(self, "title", self.doc.title)
+        canvas.setFillColor(colors.black)
+        canvas.setFont("Helvetica-BoldOblique", self.TITLE_FONT)
+        canvas.drawCentredString(self.PAGE_WIDTH / 2, start_coord_height_tit_page, header_text)
+
+        # Page number
+        canvas.setFont("Helvetica", self.PAGE_NO_FONT)
+        canvas.drawRightString(start_coord_width_page, start_coord_height_tit_page, f"Page {canvas.getPageNumber()}")
+        canvas.restoreState()
+
+
 
 @shared_task(name='main_menu.tasks.clear_logs', time_limit=28800, soft_time_limit=28800)
 def clear_logs():
@@ -2631,3 +3402,93 @@ def clear_logs():
     # ReferenceImage.history.filter(history_date__lt=timezone.now() - timedelta(days=120)).delete()
     LogEntry.objects.filter(action_time__lt=timezone.now() - timedelta(days=120)).delete()
     logger.info(f"Log file cleared from {last_log_date} - {number_of_logs} logs removed")
+
+
+@shared_task
+def create_pdf_tasks(log_ids, run_number,report_type): 
+
+    try:
+        log_batch = LogImage.objects.filter(id__in=log_ids).select_related("url").order_by('url__camera_number')
+        start_cam_no = log_batch.first().url.camera_number
+        end_camera_no = log_batch.last().url.camera_number
+
+        run_number_directory= get_range_grouping(int(run_number), 100) 
+
+        OUTPUT_PDF_NAME = f"{run_number_directory}/{run_number}/{start_cam_no}-{end_camera_no}.pdf"
+
+        logger.info(f"Starting PDF creation task for Run #{run_number}, cameras {start_cam_no} to {end_camera_no}, action type {report_type}")
+
+        # Save an empty placeholder PDF to the model
+        pdf_detail = ReportDetail(
+            start_camera_no=start_cam_no,
+            end_camera_no=end_camera_no,
+            run_number=run_number,
+            status=IN_PROGRESS,
+            pdf_type=report_type
+        )
+        pdf_detail.file_name.save(OUTPUT_PDF_NAME, ContentFile(b''))
+        site_name=None
+        # if env_get('REMOTE_APPLICATION', default=False, cast=bool):
+        #     site_name = EngineState.objects.get(id=run_number).site_name.group_name
+        # Generate the actual PDF
+        pdf_generator = PDFReportGenerator()
+        pdf_data = pdf_generator.build(log_batch,site_name)
+
+        # Save final PDF
+        pdf_detail.file_name.save(OUTPUT_PDF_NAME, ContentFile(pdf_data))
+        pdf_detail.status = COMPLETED
+        pdf_detail.save()
+
+        update_celery_tasks_tracker(run_number,report_type)
+        logger.info(f"Completed PDF task for Run #{run_number}")
+
+    except Exception as error:
+        logger.error(f"PDF creation failed for Run #{run_number}: {str(error)}", exc_info=True)
+        ReportDetail.objects.filter(
+            start_camera_no=start_cam_no,
+            end_camera_no=end_camera_no,
+            run_number=run_number,
+            pdf_type=report_type
+        ).update(status=FAILED)
+        failed_celery_tasks(run_number,report_type)
+        raise Exception(f"While creating individual PDF: {str(error)}") from error
+    
+
+@transaction.atomic
+def update_celery_tasks_tracker(run_number,report_type):
+    try:
+        logger.info(f"Updating CeleryPDFTasksTracker for Run #{run_number}: marking 1 task as completed")
+
+        ReportStatus.objects.filter(run_number=run_number,report_type=report_type).update(
+            in_progress=F("in_progress") - 1,
+            completed=F("completed") + 1
+        )
+
+        tracker = ReportStatus.objects.select_for_update().get(run_number=run_number,report_type=report_type)
+        logger.debug(f"Current tracker status - completed: {tracker.completed}, total: {tracker.total_pdf_file}")
+
+        if tracker.completed == tracker.total_pdf_file:
+            tracker.status = COMPLETED
+            tracker.save()
+            logger.info(f"All tasks completed for Run #{run_number}, status set to COMPLETED")
+
+    except Exception as error:
+        logger.error(f"Error updating CeleryPDFTasksTracker for Run #{run_number}: {str(error)}", exc_info=True)
+        raise
+
+
+@transaction.atomic
+def failed_celery_tasks(run_number,report_type):
+    try:
+        logger.warning(f"Handling failure in CeleryPDFTasksTracker for Run #{run_number}")
+
+        tracker = ReportStatus.objects.select_for_update().filter(run_number=run_number,report_type=report_type).first()
+        if tracker:
+            tracker.status = FAILED
+            tracker.in_progress = max(tracker.in_progress - 1, 0)
+            tracker.save()
+            logger.info(f"Run #{run_number} marked as FAILED, in_progress decremented")
+
+    except Exception as error:
+        logger.error(f"Error handling failure for Run #{run_number}: {str(error)}", exc_info=True)
+        raise

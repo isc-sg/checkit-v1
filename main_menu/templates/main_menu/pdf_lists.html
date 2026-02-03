@@ -1,0 +1,61 @@
+{% extends 'main_menu/layout/scene_check_base.html' %}
+{% load static %}
+{% block app_head %}
+<link rel="stylesheet" href="{% static 'scene_check/css/bordercard_config_and_input_alignment.css' %}">
+<link rel="stylesheet" href="{% static 'scene_check/css/table_and_input_box.css' %}">
+
+{% endblock %}
+{% load django_bootstrap5 %}
+{% load render_table from django_tables2 %}
+{% block content %}
+
+<div class=" card shadow-lg border rounded-4 container-fluid isc-bg-color p-4">
+    <h2 class="mb-4">PDF Files</h2>
+
+    {% if table.page.object_list %}
+    <a href="{% url 'main_menu:export_csv_logs' %}">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{% url 'main_menu:report-tracker' %}"><span>&lsaquo;</span> PDF
+                    Tracker</a></li>
+            <li class="breadcrumb-item active" aria-current="page" style="color:rgb(196, 195, 195);">/ {{ run_number }}
+            </li>
+        </ol>
+    </a>
+
+
+    <div class="isc-table mt-4">
+        {% render_table table %}
+        <form method="get" class="form-inline" style="margin-top: 1rem;">
+            <!-- Preserve all query parameters except the current page -->
+            {% for key, value in request.GET.items %}
+            {% if key != 'page' %}
+            <input type="hidden" name="{{ key }}" value="{{ value }}">
+            {% endif %}
+            {% endfor %}
+
+            <label for="pageNumberInput" style="color:#4890FE; margin-right: 5px;">Go To Page</label>
+
+            <input type="number" id="pageNumberInput" name="page" min="1" max="{{ table.paginator.num_pages }}"
+                value="{{ table.page.number }}"
+                style="border-radius: 5px; border: 1px solid grey; background-color: #424242; color: white; padding: 5px; margin-right: 5px;">
+
+            <button type="submit" class="btn btn-round btn-primary rounded-pill px-4 mx-3">Go</button>
+
+            <!-- Show current page info -->
+            <!-- Loops over all GET parameters currently in the URL (request.GET.items)
+                Excludes the page parameter (since we're setting it explicitly in the form)
+                Re-injects all other parameters as hidden <input> fields so they are included when the form is submitted -->
+            <span style="color: #4890FE;">
+                Current Page {{ table.page.number }} of {{ table.paginator.num_pages }}
+            </span>
+        </form>
+    </div>
+
+    {% else %}
+    <div class="alert alert-warning">
+        No PDF files found for this run number.
+    </div>
+    {% endif %}
+
+
+    {% endblock %}

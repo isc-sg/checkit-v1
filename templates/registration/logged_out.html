@@ -1,6 +1,6 @@
-{% extends "admin/base.html" %}
+{% extends "admin/base_site.html" %}
 
 {% block content %}
   <p>Logged out!</p>
-  <a href="{% url 'login'%}">Click here to login again.</a>
+  <a href="{% url 'main_menu:login'%}">Click here to login again.</a>
 {% endblock %}

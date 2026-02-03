@@ -1,0 +1,146 @@
+{% load static %}
+{% block sidebar %}
+
+
+
+<!-- Sidebar Toggle Button  -->
+<button id="sidebar-toggle"
+    class="btn"
+    style="position: fixed; top: 1px; left: 0px; z-index: 10500;
+           width: 26px; height: 32px; font-size: 20px; padding: 0; line-height: 28px; text-align: center;color:white;background-color: #31AAE1;">
+    &gt;
+</button>
+
+<!-- Sidebar Wrapper -->
+<div id="sidebar-wrapper" class="sidebar-wrapper">
+    <div class="isc-logo m-4">
+        <img src="{% static 'dashboard/isc_logo.png' %}" alt="ISC Logo">
+
+    </div>
+
+    <div class="app-name mx-4">Scene Check</div>
+
+    <div class="nav-item sidebar-elements mx-4 mt-4">
+        {% if user.is_authenticated %}
+        <form method="POST" action="{% url 'main_menu:logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-link nav-link" style="padding: 0; border: none; background: none;">
+                <i class="fas fa-sign-out-alt"></i>
+                <span class="ms-3">Logout</span>
+            </button>
+        </form>
+        <a href="{% url 'main_menu:password_change' %}" class="btn btn-link nav-link ms-3">
+            <span class="mt-3">Change Password</span>
+        </a>
+        {% else %}
+        <a href="{% url 'main_menu:login' %}">
+            <i class="fas fa-sign-in-alt"></i>
+            <span class="mt-3">Login</span>
+        </a>
+        {% endif %}
+    </div>
+
+    <hr class="m-3">
+
+    {% load custom_tags %}
+    <nav class="sidebar d-flex flex-column px-3">
+        <ul class="nav nav-pills flex-column gap-2">
+            <li class="nav-item sidebar-elements">
+                <a href="/" class="nav-link {% if request.path == '/' %}active{% endif %}">
+                    <i class="fas fa-person-running"></i>
+                    <span class="ms-3">System Status</span>
+                </a>
+            </li>
+            <li class="nav-item sidebar-elements">
+                <a href="{% url 'main_menu:cameras' %}" class="nav-link {% if request.path|startswith:'/cameras' %}active{% endif %}">
+                    <i class="fas fa-video"></i>
+                    <span class="ms-3">Camera</span>
+                </a>
+            </li>
+            <li class="nav-item sidebar-elements">
+                <a href="{% url 'main_menu:logs' %}" class="nav-link {% if request.path|startswith:'/logs' %}active{% endif %}">
+                    <i class="fas fa-bell"></i>
+                    <span class="ms-3">Results</span>
+                </a>
+            </li>
+            <li class="nav-item sidebar-elements">
+                <a href="{% url 'main_menu:state' %}" class="nav-link {% if request.path|startswith:'/state' %}active{% endif %}">
+                    <i class="fas fa-download"></i>
+                    <span class="ms-3">Export</span>
+                </a>
+            </li>
+            <li class="nav-item sidebar-elements">
+                <a href="{% url 'main_menu:report-tracker' %}" class="nav-link {% if request.path|startswith:'/report-tracker' %}active{% endif %}">
+                    <i class="fas fa-file"></i>
+                    <span class="ms-3">Report</span>
+                </a>
+            </li>   
+            <li class="nav-item sidebar-elements">
+                <a href="{% url 'main_menu:licensing' %}" class="nav-link {% if request.path|startswith:'/license' %}active{% endif %}">
+                    <i class="fa-solid fa-id-card"></i>
+                    <span class="ms-3">Licensing</span>
+                </a>
+            </li>
+            {% if not REMOTE_APPLICATION %}
+            <li class="nav-item sidebar-elements">
+                <a href="{% url 'main_menu:scheduler' %}" class="nav-link {% if request.path|startswith:'/scheduler' %}active{% endif %}">
+                    <i class="fas fa-clock"></i>
+                    <span class="ms-3">Scheduler</span>
+                </a>
+            </li>
+            {% endif %}
+
+            <li class="nav-item sidebar-elements">
+                <a href="{% url 'main_menu:regions' %}" class="nav-link {% if request.path|startswith:'/regions' %}active{% endif %}">
+                    <i class="fas fa-th"></i>
+                    <span class="ms-3">Regions</span>
+                </a>
+            </li>
+            {% if REMOTE_APPLICATION %}
+            <li class="nav-item sidebar-elements">
+                <a href="{% url 'main_menu:remote_configuration' %}" class="nav-link {% if request.path|startswith:'/remote_configuration' %}active{% endif %}">
+                    <i class="fa-solid fa-map-location-dot"></i>
+                    <span class="ms-3">Remote Server</span>
+                </a>
+            </li>
+            {% endif %}
+            <li class="nav-item sidebar-elements">
+                <a href="/admin" class="nav-link {% if request.path|startswith:'/admin' %}active{% endif %}">
+                    <i class="fas fa-tools"></i>
+                    <span class="ms-3">Admin</span>
+                </a>
+            </li>
+        </ul>
+    </nav>
+</div>
+
+<!-- Toggle Logic -->
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const toggleBtn = document.getElementById('sidebar-toggle');
+        const sidebar = document.getElementById('sidebar-wrapper');
+
+        if (toggleBtn && sidebar) {
+            toggleBtn.addEventListener('click', function () {
+                sidebar.classList.toggle('sidebar-visible');
+
+                // Toggle the arrow direction
+                if (sidebar.classList.contains('sidebar-visible')) {
+                    toggleBtn.innerHTML = '&lt;';  // <
+                } else {
+                    toggleBtn.innerHTML = '&gt;';  // >
+                }
+            });
+
+            // // Optional: initialize based on default state
+            if (sidebar.classList.contains('sidebar-visible')) {
+                toggleBtn.innerHTML = '&lt;';
+            } else {
+                toggleBtn.innerHTML = '&gt;';
+            }
+        }
+    });
+</script>
+
+
+{% endblock %}

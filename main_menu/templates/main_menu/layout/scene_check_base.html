@@ -1,0 +1,17 @@
+{% extends 'layout/base.html' %}
+{% load django_bootstrap5 %}
+{% load static %}
+{% bootstrap_css %}
+{% bootstrap_javascript %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'scene_check/css/sidebar.css' %}">
+{% block app_head %}{% endblock %}
+{% endblock %}
+{% block sidebar %}
+{% include 'main_menu/includes/sidebar.html' %}
+{% endblock %}
+
+
+{% block content %}
+
+{% endblock %}

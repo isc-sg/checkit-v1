@@ -6,12 +6,14 @@ from django_filters import (ChoiceFilter, DateRangeFilter, FilterSet, RangeFilte
 from django_filters.widgets import RangeWidget, DateRangeWidget
 from django.db.models import F, ExpressionWrapper, BooleanField
 
-from .models import LogImage, EngineState, Camera, ReferenceImage
+from .models import LogImage, EngineState, Camera, ReferenceImage, ReportStatus
 from django.forms.widgets import TextInput, NumberInput, SplitDateTimeWidget, CheckboxInput
 from django.forms import widgets
 from bootstrap_datepicker_plus.widgets import DatePickerInput, DateTimePickerInput
 from datetime import datetime
 from django.db.models import Q
+from django.contrib import admin
+
 
 __version__ = 2.1
 
@@ -48,6 +50,10 @@ class CameraFilter(FilterSet):
         fields = ['camera_number', 'camera_name', 'multicast_address', 'url', 'camera_location', 'matching_threshold',
                   'focus_value_threshold', 'light_level_threshold', 'last_check_date']
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name, field in self.form.fields.items():
+            field.widget.attrs['class']= field.widget.attrs.get('class','')+"filter-box-background-color"
 
 class CameraSelectFilter(FilterSet):
     camera_name = CharFilter(lookup_expr='icontains',
@@ -169,6 +175,15 @@ class LogFilter(FilterSet):
         model = LogImage
         fields = ["camera_number", "camera_name", "camera_location", "matching_score", "focus_value", "light_level",
                   "run_number", "action", "creation_date", "creation_time"]
+    
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name, field in self.form.fields.items():
+            widget = field.widget
+            if isinstance(widget, RangeWidget):
+                widget.attrs['class'] = widget.attrs.get('class', '') + 'display-range-widget-inline'
+            else:
+                widget.attrs['class'] = widget.attrs.get('class', '') + 'filter-box-background-color'
 
 class StateTimeRangeFilter(Filter):
     def filter(self, qs, value):
@@ -219,10 +234,47 @@ class EngineStateFilter(FilterSet):
     class Meta:
         model = EngineState
         fields = ['state', 'state_timestamp', 'state_timestamp_time', "number_failed_images", "number_pass_images", "user"]
+            
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        # # Remove site_name field if not a remote application
+        # if not check_remote_application():
+        #     if 'site_name' in self.filters:
+        #         del self.filters['site_name']
+        #         if 'site_name' in self.form.fields:
+        #             del self.form.fields['site_name']
+
+        for name, field in self.form.fields.items():
+            widget = field.widget
+            if isinstance(widget, RangeWidget):
+                widget.attrs['class'] = widget.attrs.get('class', '') + 'display-range-widget-inline'
+            else:
+                widget.attrs['class'] = widget.attrs.get('class', '') + 'filter-box-background-color'
+
+
 
 class ReferenceImageFilter(FilterSet):
     camera_number = NumberFilter(widget=NumberInput(attrs={'style': 'width:23ch'}))
 
     class Meta:
         model = ReferenceImage
-        fields = ['url_id']
+        fields = ['url_id'] 
+
+
+class PDFTrackerFilter(FilterSet):
+    run_number = CharFilter(lookup_expr='icontains', label="Run Number")
+    # customer_group = CharFilter(lookup_expr='icontains', label="Customer Group")
+
+    class Meta:
+        model = ReportStatus
+        fields = ['run_number']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name, field in self.form.fields.items():
+            field.widget.attrs['class']= field.widget.attrs.get('class','')+"filter-box-background-color"
+        # hide customer_group unless REMOTE_APPLICATION=True
+        # if not env_get('REMOTE_APPLICATION', default=False, cast=bool):
+            # self.filters.pop('customer_group', None)
+            # self.form.fields.pop('customer_group', None)

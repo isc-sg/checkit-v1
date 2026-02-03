@@ -22,10 +22,13 @@ from django_admin_listfilter_dropdown.filters import DropdownFilter, RelatedDrop
 from django.views.decorators.cache import cache_control, add_never_cache_headers
 from django.utils.decorators import method_decorator
 from django_celery_beat.apps import BeatConfig
-from .models import Camera, ReferenceImage, LogImage, DaysOfWeek, HoursInDay, Group
+from .models import Camera, ReferenceImage, LogImage, DaysOfWeek, HoursInDay, Group, ReportDetail, ReportStatus
+from .forms import CameraAdminForm
+
 from .resources import CameraResource, ReferenceImageResource
 from django import forms
 from django.contrib import messages
+from main_menu.utils.file_utils import get_range_grouping
 BeatConfig.verbose_name = "Scene Check Clocks"
 
 # Register your models here.
@@ -69,71 +72,100 @@ def new_reference_image(modeladmin, request, queryset):
 new_reference_image.short_description = "Trigger New Reference Image"
 
 
-class DisableReasonWidget(forms.TextInput):
-    def render(self, name, value, attrs=None, renderer=None):
-        html = super().render(name, value, attrs, renderer)
-        js = """
-        <script>
-                    (function () {
-            function toggleCopyField() {
-                var trigger = document.getElementById("id_trigger_new_reference_image");
-                var copy = document.getElementById("id_trigger_copy_to_all");
-                if (!trigger || !copy) return;
+# class DisableReasonWidget(forms.TextInput):
+#     def render(self, name, value, attrs=None, renderer=None):
+#         html = super().render(name, value, attrs)
+#         js = """
+#         <script>
+#             (function () {
+#                 function toggleCopyField() {
+#                     var trigger = document.getElementById("id_trigger_new_reference_image");
+#                     var copy = document.getElementById("id_trigger_copy_to_all");
+#                     if (!trigger || !copy) return;
 
-                var enable = trigger.checked === true;
-                copy.disabled = !enable;
-                if (!enable) copy.checked = false;  // keep consistent with server-side clean()
-            }
+#                     var enable = trigger.checked === true;
+#                     copy.disabled = !enable;
+#                     if (!enable) copy.checked = false;
+#                 }
 
-            document.addEventListener("DOMContentLoaded", function () {
-                toggleCopyField();
-                var trigger = document.getElementById("id_trigger_new_reference_image");
-                if (trigger) trigger.addEventListener("change", toggleCopyField);
-            });
-            })();
+#                 document.addEventListener("DOMContentLoaded", function () {
+#                     toggleCopyField();
+#                     var trigger = document.getElementById("id_trigger_new_reference_image");
+#                     if (trigger) {
+#                         trigger.addEventListener("change", toggleCopyField);
+#                     }
+#                 });
+#             })();
+#         </script>
+#         """
+#         return html + js
 
-        </script>
-        """
-        return html + js
+# class CameraForm(forms.ModelForm):
+#     class Meta:
+#         model = Camera
+#         fields = "__all__"
+#         widgets = {
+#             "disable_reason": DisableReasonWidget(),
+#         }
 
-class CameraForm(forms.ModelForm):
-    class Meta:
-        model = Camera
-        fields = "__all__"
-        widgets = {
-            "disable_reason": DisableReasonWidget(),
-        }
+#     def __init__(self, *args, **kwargs):
+#         super().__init__(*args, **kwargs)
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+#         if self.data.get('_mass_change'):
+#             print("mass change detected")
+#             return
+#         else:
+#     # def __init__(self, *args, **kwargs):
+#     #     super().__init__(*args, **kwargs)
         
-        if self.is_bound:
-            raw = self.data.get('trigger_new_reference_image')
-            trigger_on = str(raw).lower() in ('on')
-        else:
-            # First render: use initial -> instance -> False
-            trigger_on = bool(
-                self.initial.get(
-                    'trigger_new_reference_image',
-                    getattr(self.instance, 'trigger_new_reference_image', False),
-                )
-            )
+#     #     if self.is_bound:
+#     #         raw = self.data.get('trigger_new_reference_image')
+#     #         trigger_on = str(raw).lower() in ('on')
+#     #     else:
+#     #         # First render: use initial -> instance -> False
+#     #         trigger_on = bool(
+#     #             self.initial.get(
+#     #                 'trigger_new_reference_image',
+#     #                 getattr(self.instance, 'trigger_new_reference_image', False),
+#     #             )
+#     #         )
 
-        # Disable the dependent field unless the trigger is already True
-        if not trigger_on:
-            self.fields["trigger_copy_to_all"].disabled = True
+#     #     # Disable the dependent field unless the trigger is already True
+#     #     if not trigger_on:
+#     #         self.fields["trigger_copy_to_all"].disabled = True
 
-    def clean(self):
-        cleaned = super().clean()
-        trigger = cleaned.get("trigger_new_reference_image")
-        if not trigger:
-            # Enforce rule server-side: if trigger is off, dependent must be False
-            cleaned["trigger_copy_to_all"] = False
-        return cleaned
+#     # def clean(self):
+#     #     cleaned = super().clean()
+#     #     trigger = cleaned.get("trigger_new_reference_image")
+#     #     if not trigger:
+#     #         # Enforce rule server-side: if trigger is off, dependent must be False
+#     #         cleaned["trigger_copy_to_all"] = False
+#     #     return cleaned
 
+#             trigger_on = False
+#             if self.is_bound:
+#                 raw = self.data.get('trigger_new_reference_image')
+#                 trigger_on = str(raw).lower() in ('on', 'true', '1')
+#             else:
+#                 trigger_on = bool(
+#                     self.initial.get(
+#                         'trigger_new_reference_image',
+#                         getattr(self.instance, 'trigger_new_reference_image', False),
+#                     )
+#                 )
+
+#             if not trigger_on:
+#                 self.fields["trigger_copy_to_all"].disabled = True
+
+#         def clean(self):
+#             cleaned = super().clean()
+#             trigger = cleaned.get("trigger_new_reference_image")
+#             if not trigger:
+#                 cleaned["trigger_copy_to_all"] = False
+#             return cleaned
 
 class CameraAdmin(ImportExportModelAdmin, SimpleHistoryAdmin):
-    form = CameraForm
+    form = CameraAdminForm
     massadmin_exclude = ['url', 'camera_number', 'camera_name', 'multicast_address',
                          'creation_date', "last_check_date"]
     filter_horizontal = ('scheduled_hours', 'scheduled_days')
@@ -142,11 +174,104 @@ class CameraAdmin(ImportExportModelAdmin, SimpleHistoryAdmin):
     list_display = ('camera_name', 'camera_number', 'url', 'multicast_address', 'multicast_port',
                     'camera_location', 'matching_threshold', 'unique_camera_id', 'check_reference_image')
     readonly_fields = ["unique_camera_id", "creation_date", "last_check_date", 'image_regions',
-                       'reference_image_version']
+                       'reference_image_version', 'camera_disabled_date']
     # prepopulated_fields = {'slug': ('camera_name',)}
+    fieldsets = (
+        ("Core Camera Info", {
+            "fields": (
+                "camera_number",
+                "camera_name",
+                "group_name",
+                "url",
+                "camera_location",
+            )
+        }),
+
+        ("Authentication", {
+            "fields": (
+                "camera_auth_type",
+                "camera_username",
+                "camera_password",
+            ),
+            "classes": ("collapse",),
+        }),
+
+        ("Multicast Settings", {
+            "fields": (
+                "multicast_address",
+                "multicast_port",
+            ),
+            "classes": ("collapse",),
+        }),
+
+        ("Thresholds", {
+            "fields": (
+                "matching_threshold",
+                "focus_value_threshold",
+                "light_level_threshold",
+            ),
+            # "classes": ("collapse",),
+        }),
+
+        ("Scheduling", {
+            "fields": (
+                "scheduled_days",
+                "scheduled_hours",
+                "snooze",
+            ),
+            "classes": ("collapse",),
+        }),
+
+        ("Trigger Controls", {
+            "fields": (
+                "trigger_new_reference_image",
+                "trigger_copy_to_all",
+                "freeze_check",
+                "trigger_new_reference_image_date",
+                "reference_image_version",
+            ),
+            "classes": ("collapse",),
+        }),
+
+        ("Video Storage (PSN)", {
+            "fields": (
+                "psn_ip_address",
+                "psn_name",
+                "psn_recorded_port",
+                "psn_user_name",
+                "psn_password",
+                "psn_api_method",
+            ),
+            "classes": ("collapse",),
+        }),
+
+        ("Disable Camera", {
+            "fields": (
+                "disable",
+                "disable_reason",
+                "camera_disabled_date",
+            ),
+            "classes": ("collapse",),
+        }),
+
+        ("System Dates", {
+            "fields": (
+                "creation_date",
+                "last_check_date",
+            ),
+            "classes": ("collapse",),
+        }),
+        ("Other Information", {
+            "fields": (
+                "unique_camera_id",
+                "image_regions",
+            ),
+            "classes": ("collapse",),
+        }),
+    )   
     list_filter = (('camera_location', DropdownFilter), ('scheduled_hours', RelatedDropdownFilter),
                    ('scheduled_days', RelatedDropdownFilter), ('psn_ip_address', DropdownFilter),
-                   ('group_name', DropdownFilter))
+                    )
     history_list_display = ["matching_threshold", "focus_value_threshold", "light_level_threshold"]
     actions = [new_reference_image]
     exclude = ['trigger_new_version']
@@ -178,9 +303,12 @@ class CameraAdmin(ImportExportModelAdmin, SimpleHistoryAdmin):
             # only set owner when object is first created
             # print("not changed", obj.id)
             # print(f'{settings.MEDIA_ROOT}/base_images/{obj.id}')
-            if not os.path.isdir(f'{settings.MEDIA_ROOT}/base_images/{obj.id}'):
+            base_image_dir = f"{settings.MEDIA_ROOT}/reference_images"
+            directory_range = get_range_grouping(obj.id, 100)
+
+            if not os.path.isdir(f'{base_image_dir}/{directory_range}/{obj.id}'):
                 # print("directory doesnt exists")
-                os.mkdir(f'{settings.MEDIA_ROOT}/base_images/{obj.id}')
+                os.mkdir(f'{base_image_dir}/{directory_range}/{obj.id}')
         # else:
         #     print("changed", obj.id)
         #     print(form.data['camera_name'])
@@ -202,18 +330,22 @@ class CameraAdmin(ImportExportModelAdmin, SimpleHistoryAdmin):
     def delete_model(self, request, obj):
         # print(f'{settings.MEDIA_ROOT}/base_images/{obj.id}')
         try:
-            shutil.rmtree(f'{settings.MEDIA_ROOT}/base_images/{obj.id}')
+            base_image_dir = f"{settings.MEDIA_ROOT}/reference_images"
+            directory_range = get_range_grouping(obj.id, 100)
+            shutil.rmtree(f'{base_image_dir}/{directory_range}/{obj.id}')
         except OSError:
-            logging.error(f"Unable to delete {settings.MEDIA_ROOT}/base_images/{obj.id}")
+            logging.error(f"Unable to delete {base_image_dir}/{directory_range}/{obj.id}")
         obj.delete()
 
     def delete_queryset(self, request, queryset):
         for camera in queryset:
             # print(camera.id)
             try:
-                shutil.rmtree(f'{settings.MEDIA_ROOT}/base_images/{camera.id}')
+                base_image_dir = f"{settings.MEDIA_ROOT}/reference_images"
+                directory_range = get_range_grouping(camera.id, 100)
+                shutil.rmtree(f'{base_image_dir}/{directory_range}/{camera.id}')
             except OSError:
-                logging.error(f"Unable to delete {settings.MEDIA_ROOT}/base_images/{camera.id}")
+                logging.error(f"Unable to delete {base_image_dir}/{directory_range}/{camera.id}")
         queryset.delete()
 
 
@@ -397,8 +529,93 @@ class GroupAdmin(admin.ModelAdmin):
         return queryset.order_by('id')  # The '-' indicates descending order
 
 
+class ReportStatusAdmin(admin.ModelAdmin):
+    list_display = [
+        'run_number',
+        'created_by',
+        'created_at',
+        'finished_at',
+        'status',
+        'total_pdf_file',
+        'in_progress',
+        'completed',
+        'report_type'
+    ]
+    search_fields = ['report_type']
+    list_filter = [
+        ('created_at', DateTimeRangeFilter),  # shows a date range filter
+        ('report_type', DropdownFilter),      # shows a dropdown for choices
+    ]
+    ordering = ['-created_at']
+    list_per_page = 100
+    show_full_result_count = False
+
+        # Only keep 'delete_selected'
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        allowed = ['delete_selected']
+        return {k: v for k, v in actions.items() if k in allowed}
+
+    def delete_model(self, request, obj):
+        # Step 1: Find matching PDFDetail records
+        pdfs = ReportDetail.objects.filter(run_number=obj.run_number, pdf_type=obj.report_type)
+        for pdf in pdfs:
+            # Step 2: Delete the file from storage
+            if pdf.file_name and pdf.file_name.storage.exists(pdf.file_name.name):
+                pdf.file_name.delete(save=False)
+        # Step 3: Delete the PDFDetail entries
+        pdfs.delete()
+        # Step 4: Delete the tracker
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        for obj in queryset:
+            pdfs = ReportDetail.objects.filter(run_number=obj.run_number, pdf_type=obj.report_type)
+            for pdf in pdfs:
+                if pdf.file_name and pdf.file_name.storage.exists(pdf.file_name.name):
+                    pdf.file_name.delete(save=False)
+            pdfs.delete()
+        super().delete_queryset(request, queryset)
+
+    
+    def has_add_permission(self, request):
+        return False
+    
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+class ReportDetailAdmin(admin.ModelAdmin):
+    list_display = ['file_name', 'run_number', 'pdf_type', 'status', 'created_at', 'finished_at']
+    list_filter = ['status', 'pdf_type', 'created_at']
+    readonly_fields = [f.name for f in ReportDetail._meta.fields]  # Optional: make detail page read-only
+    search_fields = ['run_number','pdf_type']
+
+
+    actions = None  # This removes the "Actions" dropdown
+
+    def has_add_permission(self, request):
+        return False
+
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def delete_model(self, request, obj):
+        pass
+
+    def delete_queryset(self, request, queryset):
+        pass
+
+
 admin.site.register(Camera, CameraAdmin)
 admin.site.register(ReferenceImage, ReferenceAdmin)
 admin.site.register(LogImage, LogImageAdmin)
 admin.site.register(Group, GroupAdmin)
+# admin.site.register(ReportDetail, ReportDetailAdmin)
+admin.site.register(ReportStatus, ReportStatusAdmin)
+
 

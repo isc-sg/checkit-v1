@@ -34,10 +34,10 @@ from pathos.multiprocessing import cpu_count
 import configparser
 from collections import defaultdict
 from itertools import islice
+from django.views import View
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
-
-
-from django.http import HttpResponse, HttpResponseRedirect, FileResponse, Http404, JsonResponse
+from django.http import HttpResponse, HttpResponseRedirect, FileResponse, Http404, JsonResponse, QueryDict
 from django.template import loader
 from django.shortcuts import render, reverse, redirect
 from tablib import Dataset
@@ -55,11 +55,11 @@ from rest_framework.pagination import PageNumberPagination
 
 
 from .resources import CameraResource
-from .models import EngineState, Camera, LogImage, Licensing, ReferenceImage, DaysOfWeek, HoursInDay, SuggestedValues
+from .models import EngineState, Camera, LogImage, Licensing, ReferenceImage, DaysOfWeek, HoursInDay, SuggestedValues, ReportDetail, ReportStatus, TRIGGERED, PASS, FAILED, IN_PROGRESS, COMPLETED
 from .tables import (CameraTable, LogTable, EngineStateTable, CameraSelectTable,
-                     LogSummaryTable, SuggestedValuesTable, ReferenceImageTable)
+                     LogSummaryTable, SuggestedValuesTable, ReferenceImageTable, ReportDetailTable, PDFTrackerTable)
 from .forms import DateForm, RegionsForm, FilterForm
-from .filters import CameraFilter, LogFilter, EngineStateFilter, CameraSelectFilter, ReferenceImageFilter
+from .filters import CameraFilter, LogFilter, EngineStateFilter, CameraSelectFilter, ReferenceImageFilter, PDFTrackerFilter
 import main_menu.select_region as select_region
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.decorators import user_passes_test
@@ -88,7 +88,8 @@ from drf_spectacular.utils import extend_schema, OpenApiResponse, OpenApiExample
 
 import importlib
 
-from main_menu.tasks import process_cameras, find_best_regions
+from main_menu.tasks import process_cameras, find_best_regions, create_pdf_tasks
+from main_menu.utils.file_utils import get_range_grouping
 
 from main_menu.serializers import (CameraSerializer, LogImageSerializer,
                                    ReferenceImageSerializer)
@@ -107,6 +108,10 @@ from drf_yasg import openapi
 from django.http import StreamingHttpResponse
 from django.db import models
 from decimal import Decimal, ROUND_HALF_UP
+
+from django.db import transaction
+from django.contrib import messages
+
 
 
 
@@ -408,10 +413,10 @@ class ActiveTasksView(APIView):
         tasks = task_manager.get_active_tasks()
         return Response({'tasks': tasks})
 
-class Test500ErrorView(APIView):
-    permission_classes = [IsAuthenticated]
-    def get(self, request):
-        raise Exception()
+# class Test500ErrorView(APIView):
+#     permission_classes = [IsAuthenticated]
+#     def get(self, request):
+#         raise Exception()
 
 class StandardResultsSetPagination(PageNumberPagination):
     page_size = 10  # Number of items per page
@@ -1274,14 +1279,14 @@ def get_base_image(reference_images_list, url_id, regions, version):
         closest_reference_image = ReferenceImage.objects.get(url_id=url_id, hour=closest_hour,
                                                              version=version).image
         base_image_file = f"{settings.MEDIA_ROOT}/{closest_reference_image}"
-        img = cv2.imread(base_image_file)
+        image = cv2.imread(base_image_file)
 
-        regions = ast.literal_eval(regions)
-        height, width, channels = img.shape
+        # regions = ast.literal_eval(regions)
+        # height, width, channels = img.shape
 
-        co_ordinates = select_region.get_coordinates(regions, height, width)
+        # co_ordinates = select_region.get_coordinates(regions, height, width)
 
-        image = select_region.draw_grid(co_ordinates, img, height, width)
+        # image = select_region.draw_grid(co_ordinates, img, height, width)
 
     except ObjectDoesNotExist:
         image = error_image
@@ -1432,6 +1437,11 @@ def compare_images(request):
             #                          color=(0,255,0), thickness=2, lineType=cv2.LINE_AA)
 
         captured_image = cv2.imread(settings.MEDIA_ROOT + "/" + str(obj.image))
+
+        if captured_image is None and obj.action =='Reference Captured':
+            context = {'result': "Reference Captured", 'camera_name': camera_name,
+                        'message': " - Reference Captured.",'reference_image':reference_image.image}
+            return HttpResponse(template.render(context, request))
         if captured_image is None:
             context = {'result': "Capture Error", 'camera_name': camera_name,
                        'message': " - Unable to read LOG image"}
@@ -1461,7 +1471,7 @@ def compare_images(request):
         #     context = {'result': result, 'camera_name': camera_name, 'camera_number': camera_number}
         return HttpResponse(template.render(context, request))
     else:
-        return redirect('logs')
+        return redirect('main_menu:logs')
 
 
 # @permission_required('main_menu.add_enginestate')
@@ -2271,6 +2281,8 @@ def split_into_groups(lst, y):
 @group_required('Regions')
 def input_camera_for_regions(request):
     user_name = request.user.username
+    is_superuser = request.user.is_superuser  # Add this line to check superuser status
+
     logger.info("User {u} access to Regions".format(u=user_name))
     if request.method == 'POST' and 'input_list_for_find_best_regions' and request.FILES:
 
@@ -2297,9 +2309,9 @@ def input_camera_for_regions(request):
 
         if bad_numbers:
             message =  f"Invalid camera numbers in file - {bad_numbers}"
-            superuser = True
+            is_superuser = True
             return render(request, 'main_menu/regions.html',
-                          {'message': message, 'superuser': superuser})
+                          {'message': message, 'superuser': is_superuser})
 
         if good_numbers:
             camera_ids = []
@@ -2316,9 +2328,8 @@ def input_camera_for_regions(request):
                 find_best_regions.delay(cameras)
 
             message = ""
-            superuser = True
             return render(request, 'main_menu/regions.html',
-                          {'message': message, 'superuser': superuser})
+                          {'message': message, 'superuser': is_superuser})
 
     if request.method == 'POST' and 'find_best_regions' in request.POST:
         # print("Got best regions")
@@ -2356,9 +2367,8 @@ def input_camera_for_regions(request):
         # request.session.save()  # Save session data
         # # print('message', message)
         message = ""
-        superuser = True
         return render(request, 'main_menu/regions.html',
-                      {'message': message, 'superuser': superuser})
+                      {'message': message, 'superuser': is_superuser})
 
     if request.method == 'POST' and 'status' in request.POST:
         task_id = request.session.get('task_id')
@@ -2405,9 +2415,8 @@ def input_camera_for_regions(request):
     if request.method == 'POST' and 'reset_auto_regions' in request.POST:
         SuggestedValues.objects.all().delete()
         message = ""
-        superuser = True
         return render(request, 'main_menu/regions.html',
-                      {'message': message, 'superuser': superuser})
+                      {'message': message, 'superuser': is_superuser})
 
     if request.method == 'POST' and 'commit' in request.POST:
         suggested_values = SuggestedValues.objects.all()
@@ -2422,9 +2431,8 @@ def input_camera_for_regions(request):
         selected_ids = request.POST.getlist('selection')
         # print(selected_ids)
         message = ""
-        superuser = True
         return render(request, 'main_menu/regions.html',
-                      {'message': message, 'superuser': superuser})
+                      {'message': message, 'superuser': is_superuser})
 
     # if request.method == 'POST' and 'copy_references' in request.POST:
     #     reverse("copy_references")
@@ -2434,15 +2442,25 @@ def input_camera_for_regions(request):
 
         try:
             camera_number = request.POST.get('camera_number')
+            if camera_number is None:
+                raise ValueError("Camera number not provided")
+
+            # Convert to int if it's a string representation of an integer
+            try:
+                camera_number = int(camera_number)
+            except (ValueError, TypeError):
+                raise ValueError("Camera number must be a whole number")
+
             camera_object = Camera.objects.get(camera_number=camera_number)
 
             regions = camera_object.image_regions
             if regions == "":
                 regions = "[]"
 
-        except ObjectDoesNotExist:
-            message = "Camera does not exist"
-            return render(request, 'main_menu/regions.html', {'message': message})
+        except (ObjectDoesNotExist, ValueError) as e:
+            message = str(e)
+            return render(request, 'main_menu/regions.html', {'message': message,
+                                                               'superuser': is_superuser})
 
         initial_data = {'regions': eval(regions)}
         form = RegionsForm(initial=initial_data)
@@ -2479,6 +2497,7 @@ def input_camera_for_regions(request):
                 creation_date = ""
 
             context = {
+                'region_coordinates':[int(r) for r in ast.literal_eval(camera_object.image_regions)],  # ensure int type
                 'form': form,
                 'camera_number': camera_number,
                 'image': base64_image,
@@ -2491,11 +2510,6 @@ def input_camera_for_regions(request):
             return render(request, 'main_menu/regions.html', {'message': message})
     else:
         message = ""
-
-        if request.user.is_superuser:
-            superuser = True
-        else:
-            superuser = False
         page = request.GET.get('page')
         if page:
             table = SuggestedValuesTable(SuggestedValues.objects.all())
@@ -2504,7 +2518,7 @@ def input_camera_for_regions(request):
                 "table": table})
         else:
             return render(request, 'main_menu/regions.html',
-                          {'message': message, 'superuser': superuser})
+                          {'message': message, 'superuser': is_superuser})
 
 
 # @permission_required('main_menu.change_referenceimage')
@@ -2559,6 +2573,7 @@ def display_regions(request):
                 creation_date = ""
 
             context = {
+                'region_coordinates':[int(r) for r in ast.literal_eval(camera_object.image_regions)], 
                 'form': form,
                 'camera_number': camera_number,
                 'image': base64_image,
@@ -2683,6 +2698,107 @@ def check_all_cameras():
 #     # for group_of_cameras in sublists:
 #     #     process_cameras.delay(group_of_cameras, engine_state_id, user_name)
 #     process_cameras.delay(sublists, engine_state_id, user_name)
+
+class CopyReferenceImagesView(View):
+    template_name = "main_menu/select_regions_table.html"
+    
+
+    def get(self, request, *args, **kwargs):
+        filter_form = FilterForm(request.GET or None)
+        queryset = ReferenceImage.objects.all()
+
+        if filter_form.is_valid():
+            camera_number = filter_form.cleaned_data.get('camera_number')
+            try:
+                camera = Camera.objects.get(camera_number=camera_number)
+                url_id = camera.id
+                version = camera.reference_image_version
+                queryset = ReferenceImage.objects.filter(url_id=url_id, version=version)
+            except ObjectDoesNotExist:
+                table = self._paginate_table(queryset, request)
+                logger.warning(f"Camera number {camera_number} does not exist ")
+                return self._render_with_error(request, filter_form, table, "Camera number does not exist")
+
+            for key, value in filter_form.cleaned_data.items():
+                if key != 'camera_number' and value:
+                    queryset = queryset.filter(**{key: value})
+
+        table = self._paginate_table(queryset, request)
+        return render(request, self.template_name, {'filter_form': filter_form, "table": table})
+
+    def post(self, request, *args, **kwargs):
+        filter_form = FilterForm(request.GET or None)
+        queryset = ReferenceImage.objects.all()
+        table = self._paginate_table(queryset, request)
+
+        selection = request.POST.getlist("selection")
+        selected_hours = request.POST.getlist("hour")
+
+        if len(selection) != 1:
+            return self._render_with_error(request, filter_form, table, "Please select one reference image you wish to copy")
+        if not selected_hours:
+            return self._render_with_error(request, filter_form, table, "Please select the hours to copy the reference image to")
+
+        try:
+            source_image = ReferenceImage.objects.get(id=selection[0])
+        except ObjectDoesNotExist:
+            return self._render_with_error(request, filter_form, table, "Selected reference image does not exist")
+
+        image_path = source_image.image
+        version = str(source_image.version).zfill(4)
+        url_id = source_image.url_id
+        directory_range = get_range_grouping(url_id, 100)
+
+        for hour in selected_hours:
+            new_filename = f"reference_images/{directory_range}/{url_id}/{version}-{hour}.jpg"
+            new_file_path = f"{settings.MEDIA_ROOT}/{new_filename}"
+            source_file_path = f"{settings.MEDIA_ROOT}/{image_path}"
+            print(hour)
+
+            try:
+                # target_image = ReferenceImage.objects.annotate(local_hour=Hour(
+                #         ConvertTz(
+                #             F('creation_date'),
+                #             Value('UTC', output_field=CharField()),
+                #             Value(settings.TIME_ZONE, output_field=CharField()),  # 'Australia/Melbourne'
+                #                 )
+                #             )
+                #         ).get(url_id=url_id, local_hour=hour, version=version)
+                if image_path != new_filename:
+                    result = subprocess.run(["cp", source_file_path, new_file_path], capture_output=True, text=True)
+                    if result.returncode != 0:
+                        return self._render_with_error(request, filter_form, table, f"Error copying reference image - {result.stderr}")
+            except ObjectDoesNotExist:
+                try:
+                    ReferenceImage.objects.create(
+                        url=source_image.url,
+                        hour=hour,
+                        image=new_filename,
+                        light_level=source_image.light_level,
+                        focus_value=source_image.focus_value,
+                        creation_date=timezone.now(),
+                        version=int(version),
+                    )
+                    result = subprocess.run(["cp", source_file_path, new_file_path], capture_output=True, text=True)
+                    if result.returncode != 0:
+                        return self._render_with_error(request, filter_form, table, f"Error copying reference image - {result.stderr}")
+                except Exception as e:
+                    return self._render_with_error(request, filter_form, table, f"Error creating new reference image - {e}")
+
+        return self._render_with_error(request, filter_form, table, "Successfully copied")
+
+    def _paginate_table(self, queryset, request):
+        table = ReferenceImageTable(queryset)
+        table.paginate(page=request.GET.get("page", 1), per_page=24)
+        return table
+
+    def _render_with_error(self, request, form, table, message):
+        return render(request, self.template_name, {
+            'filter_form': form,
+            'error_message': message,
+            'table': table
+        })
+
 
 def copy_reference_images(request):
     filter_form = FilterForm(request.GET or None)
@@ -2996,7 +3112,7 @@ def migrate_reference_images(request):
         with tarfile.open(fileobj=tar_file, mode='r') as tar:
             camera_csv_file_name = next((f for f in tar.getmembers() if f.name.startswith("camera_export")), None)
             reference_csv_file_name = next((f for f in tar.getmembers() if f.name.startswith("reference_export")), None)
-            image_files_names = [f for f in tar.getmembers() if f.name.startswith("base_images")]
+            image_files_names = [f for f in tar.getmembers() if f.name.startswith("reference_images")]
             camera_csv_extract = tar.extractfile(camera_csv_file_name)
             if camera_csv_extract:
                 camera_csv_bytes = BytesIO(camera_csv_extract.read())
@@ -3179,13 +3295,14 @@ def migrate_reference_images(request):
 
                         for file in image_files_names:
                             hour_ext = row_dict['hour'] + ".jpg"
-                            if file.name.endswith(hour_ext) and file.name.startswith(f"base_images/{old_id}"):
+                            directory_range = get_range_grouping(url_id, 100)
+                            if file.name.endswith(hour_ext) and file.name.startswith(f"reference_images/{directory_range}/{old_id}"):
                                 logger.info(f"found file {file.name}")
                                 file_object = tar.extractfile(file)
                                 file_data = file_object.read()
-                                os.makedirs(f"/home/checkit/camera_checker/media/base_images/{url.id}", exist_ok=True)
-                                new_file_name  = file.name.replace(f"base_images/{old_id}/", "")
-                                with open(f"/home/checkit/camera_checker/media/base_images/{url.id}/{new_file_name}", "wb") as f:
+                                os.makedirs(f"/home/checkit/camera_checker/media/reference_images/{directory_range}/{url.id}", exist_ok=True)
+                                new_file_name  = file.name.replace(f"reference_images/{directory_range}/{old_id}/", "")
+                                with open(f"/home/checkit/camera_checker/media/reference_images/{directory_range}/{url.id}/{new_file_name}", "wb") as f:
                                     f.write(file_data)
                                     f.close()
                     except Exception as e:
@@ -3317,3 +3434,342 @@ def clear_reference_images(request):
         message = f"Deleted {len(reference_images)} reference images"
         return render(request, 'main_menu/clear_reference_images.html', {'message': message})
     return render(request, 'main_menu/clear_reference_images.html')
+
+class CelerySchedulerStatusView(LoginRequiredMixin, View):
+    """
+    Separate endpoint that computes and returns Celery stats as JSON.
+    """
+    SUBPROCESS_TIMEOUT_SEC = 4
+
+    @staticmethod
+    def _run_celery_inspect(cmd: str):
+        project_root = "/home/checkit/camera_checker/"
+        args = ["/home/checkit/env/bin/celery", "-A", "camera_checker", "inspect", cmd, "-j"]
+
+        try:
+            res = subprocess.run(
+                args,
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                timeout=CelerySchedulerStatusView.SUBPROCESS_TIMEOUT_SEC,
+            )
+        except subprocess.TimeoutExpired:
+            logger.warning(f"celery inspect {cmd} CLI invocation timed out after 4s")
+            return {}
+
+        stderr = (res.stderr or "").strip()
+        stdout = (res.stdout or "").strip()
+
+        if res.returncode != 0:
+            lower = stderr.lower()
+            no_reply = (
+                res.returncode == 69
+                or "no nodes replied" in lower
+                or "within time constraint" in lower
+                or "did not respond" in lower
+            )
+            if no_reply:
+                logger.warning(
+                    f"celery inspect {cmd} no replies from workers within 4s stderr={stderr}"
+                )
+                return {}
+            logger.warning(f"celery inspect {cmd} failed (rc={res.returncode}): {stderr}")
+            return {}
+
+        if not stdout:
+            logger.warning(f"celery inspect {cmd} returned empty output (rc=0).")
+            return {}
+        try:
+            return json.loads(stdout)
+        except json.JSONDecodeError:
+            logger.warning(f"celery inspect {cmd} returned non-JSON: stdout[:200]")
+            return {}
+
+    @classmethod
+    def _run_inspects_parallel(cls, function_to_execute, *, max_workers=4):
+        out = {}
+        def _call(m):
+            return m, cls._run_celery_inspect(m)
+        with ThreadPoolExecutor(max_workers=max_workers) as ex:
+            futures = [ex.submit(_call, celery_function) for celery_function in function_to_execute]
+            for fut in as_completed(futures):
+                m, data = fut.result()
+                out[m] = data
+        return out
+
+    @staticmethod
+    def _compute_stats(parallel_results):
+        stats     = parallel_results.get("stats", {}) or {}
+        active    = parallel_results.get("active", {}) or {}
+        scheduled = parallel_results.get("scheduled", {}) or {}
+        reserved  = parallel_results.get("reserved", {}) or {}
+
+        if stats:
+            num_workers = len(stats)
+        else:
+            worker_keys = set(active.keys()) | set(scheduled.keys()) | set(reserved.keys())
+            num_workers = len(worker_keys)
+
+        def worker_conc(d):
+            pool = (d or {}).get("pool") or {}
+            return (pool.get("max-concurrency")
+                    or (pool.get("processes") and len(pool["processes"]))
+                    or 0)
+
+        concurrency = sum(worker_conc(w) for w in (stats or {}).values()) if stats else 0
+        num_active    = sum(len(v) for v in (active or {}).values()    if isinstance(v, list))
+        num_scheduled = sum(len(v) for v in (scheduled or {}).values() if isinstance(v, list))
+        num_reserved  = sum(len(v) for v in (reserved or {}).values()  if isinstance(v, list))
+
+        return {
+            "workers": num_workers,
+            "concurrency": concurrency,
+            "active": num_active,
+            "scheduled": num_scheduled,
+            "reserved": num_reserved,
+        }
+
+    def get(self, request):
+        try:
+            parallel_results = self._run_inspects_parallel(
+                function_to_execute=("stats", "active", "scheduled", "reserved"),
+                max_workers=4,
+            )
+            payload = self._compute_stats(parallel_results)
+            return JsonResponse({"ok": True, **payload})
+        except Exception:
+            logger.exception("CeleryStatusAPIView failed")
+            return JsonResponse({"ok": False, "error": "Failed to fetch Celery status."}, status=200)
+
+
+class ExportLogsView(View):
+    def post(self, request):
+        selection = request.POST.getlist("selection")
+        selection.sort()
+
+        if not selection:
+            return HttpResponseRedirect("/state/")
+
+        # log_dict_with_site_name = {}
+        log_list = []
+        success_messages = []
+        error_messages = []
+
+        for i in selection:
+            try:
+                current_record = EngineState.objects.get(id=i)
+                if current_record.state != "RUN COMPLETED":
+                    continue
+
+                try:
+                    previous_record = current_record.get_previous_by_state_timestamp()
+                    start = previous_record.state_timestamp
+                except ObjectDoesNotExist:
+                    start = current_record.state_timestamp
+
+                action = request.POST.get('action')
+
+                if action in ["Export Triggered PDF", "Export Pass PDF"]:
+                    report_type = TRIGGERED if action == "Export Triggered PDF" else PASS
+                    response = self.create_pdf(request,i, report_type, request.user, messages_list=success_messages, errors_list=error_messages)
+                    continue
+
+                logs = LogImage.objects.filter(run_number=i)
+                for log in logs:
+                    log_list.append(log.id)
+
+            except EngineState.DoesNotExist:
+                error_messages.append(f"EngineState with id {i} not found.")
+
+        # Handle CSV Export
+        action = request.POST.get('action')
+        if action == "Export CSV":
+            logs = LogImage.objects.filter(id__in=log_list)
+            return self.export_csv(logs,log_list)
+
+        # Add messages to Django's messaging framework
+        for msg in success_messages:
+            messages.success(request, msg)
+
+        for msg in error_messages:
+            messages.error(request, msg)
+        return redirect('main_menu:report-tracker')  # This matches your path name
+    
+    def create_pdf(self, request, run_number, report_type, user, messages_list, errors_list):
+        try:
+            logger.info(f"Starting PDF export")
+            existing_tracker = ReportStatus.objects.filter(
+                run_number=run_number, report_type=report_type
+            ).order_by('-created_at').first()
+            if existing_tracker:
+                if existing_tracker.status == IN_PROGRESS or existing_tracker.status == FAILED:
+                    messages_list.append(f"{run_number} PDF already in progress.")
+                    logger.info(f"{run_number} PDF already in progress.")
+                    return
+                if existing_tracker.status == COMPLETED:
+                    messages_list.append(f"{run_number} PDF already completed.")
+                    logger.info(f"{run_number} PDF already completed.")
+                    return
+
+            log_objs = LogImage.objects.filter(run_number=run_number, action=report_type.capitalize()).order_by('url__camera_number')
+            if not log_objs.exists():
+                errors_list.append(f"{run_number} No log images found.")
+                logger.error(f"{run_number} No log images found.")
+                return
+
+            total_tasks = (len(log_objs) + 29) // 30
+
+            app = celery.Celery('main_menu', broker='redis://localhost:6379')
+            inspect = app.control.inspect()
+            stats = inspect.stats()
+            if not stats:
+                errors_list.append("Unable to communicate with the Scheduler, please check if it is running")
+                return
+            
+            self.create_celery_tasks_tracker(user, run_number, total_tasks, report_type)
+
+            for start in range(0, len(log_objs), 30):
+                batch = log_objs[start:start + 30]
+                batch_ids = [log.id for log in batch]
+                create_pdf_tasks.delay(batch_ids, run_number, report_type)
+
+            messages_list.append(f"{run_number} PDF generation started.")
+            logger.info(f"{run_number} PDF generation started.")
+
+        except Exception as error:
+            errors_list.append(f"{run_number} Failed to generate PDF: {error}")
+            
+    @transaction.atomic
+    def create_celery_tasks_tracker(self,user, run_number, total_tasks, action):
+        try:
+            ReportStatus(run_number=run_number, created_by=user,status=IN_PROGRESS, 
+                           total_pdf_file=total_tasks, in_progress=total_tasks, completed=0, report_type=action).save()
+        except Exception as error:
+            raise error
+
+
+    def export_csv(self, logs,log_list):
+        # is_remote = env_get('REMOTE_APPLICATION', default=False, cast=bool)
+
+        response = HttpResponse(
+            content_type='text/csv',
+            headers={'Content-Disposition': 'attachment; filename="result_export.csv"'},
+        )
+        writer = csv.writer(response)
+
+        # Header
+        header = [
+            "camera_name", "camera_number", "camera_location",
+            "pass_fail", "matching_score", "focus_value", "light_level",
+            "Freeze Status", "creation_date",
+            "current_matching_threshold", "current_focus_value", "current_light_level",
+            "user", "run_number",
+        ]
+        # if is_remote:
+        #     header.append("customer_group")
+        writer.writerow(header)
+
+        # Rows
+        for log in logs:
+            local_dt = timezone.localtime(log.creation_date)
+            row = [
+                log.url.camera_name,
+                log.url.camera_number,
+                log.url.camera_location,
+                log.action,
+                log.matching_score,
+                log.focus_value,
+                log.light_level,
+                log.freeze_status,
+                local_dt.strftime("%d-%b-%Y %H:%M:%S"),
+                log.current_matching_threshold,
+                log.current_focus_value,
+                log.current_light_level,
+                log.user,
+                log.run_number,
+            ]
+            # if is_remote:
+            #     row.append(log_list.get(log.id, ""))  # avoid KeyError if missing
+            writer.writerow(row)
+
+        return response
+
+
+class ListPDF(SingleTableView):
+
+    model = ReportDetail
+    table_class = ReportDetailTable
+    template_name = 'main_menu/pdf_lists.html'
+
+    def get_queryset(self):
+        self.run_number = self.kwargs["run_number"]  # Save for use in context
+        self.report_type = self.kwargs["report_type"]  
+
+        return ReportDetail.objects.filter(run_number=self.run_number, pdf_type=self.report_type)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['run_number'] = self.run_number  # Pass to template
+        context['report_type'] = self.report_type  # Pass to template
+        return context
+    
+        
+
+
+class PDFTrackerView(SingleTableMixin, FilterView):
+    table_class = PDFTrackerTable
+    model = ReportStatus
+    template_name = 'main_menu/pdf_tracker.html'
+    filterset_class = PDFTrackerFilter
+    paginate_by = 25  # optional
+
+    def get_queryset(self):
+        # is_remote = env_get('REMOTE_APPLICATION', default=False, cast=bool)
+
+        qs = ReportStatus.objects.all().order_by('-created_at')
+
+        # if is_remote:
+        #     # Annotate customer_group from EngineState.site_name (Group.group_name)
+        #     group_name_sq = (
+        #         EngineState.objects
+        #         .filter(id=OuterRef('run_number'))      
+        #         .values('site_name__group_name')[:1]
+        #     )
+        #     qs = qs.annotate(customer_group=Subquery(group_name_sq))
+
+        return qs
+
+class RetryPDFGeneration(View):
+    def get(self, request, *args, **kwargs):
+        run_number = kwargs.get("run_number")
+        report_type = self.kwargs["report_type"]  
+
+        # Fetch the latest tracker for the run number
+        tracker = ReportStatus.objects.filter(run_number=run_number, report_type=report_type).order_by('-created_at').first()
+
+        if not tracker:
+            # No tracker found redirect to generate pdf
+            return redirect(reverse('generate-pdf', args=[run_number]))
+
+        if tracker.status != FAILED:
+            # If not failed, redirect back (skip retry)
+            return redirect(reverse('scene_check:pdf-tracker'))
+
+        # Proceed with retry only if status is FAILED
+        for pdf in ReportDetail.objects.filter(run_number=run_number, pdf_type=report_type):
+            if pdf.file_name and os.path.isfile(pdf.file_name.path):
+                os.remove(pdf.file_name.path)
+            pdf.delete()
+
+        ReportStatus.objects.filter(run_number=run_number,report_type=report_type).delete()
+
+        #  Now manually call ExportLogsView with a real POST request
+        post_data = QueryDict(mutable=True)
+        post_data.setlist('selection', [str(run_number)])
+        post_data['action'] = "Export Triggered PDF" if report_type == TRIGGERED else "Export Pass PDF"
+
+        request.method = 'POST'
+        request.POST = post_data
+
+        return ExportLogsView().post(request)

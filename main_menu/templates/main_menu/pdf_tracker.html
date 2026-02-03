@@ -1,0 +1,103 @@
+{% extends 'main_menu/layout/scene_check_base.html' %}
+{% load static %}
+{% block app_head %}
+<meta http-equiv="refresh" content="10">
+<link rel="stylesheet" href="{% static 'scene_check/css/table_and_input_box.css' %}">
+{% endblock %}
+{% load django_bootstrap5 %}
+{% load render_table from django_tables2 %}
+{% block content %}
+
+<h2 class="mb-4">Report Status</h2>
+
+{% if filter %}
+
+<form action="" method="get" class="form">
+    <div class="row g-2 align-items-end">
+
+        {% for field in filter.form %}
+        <div class="col-auto">
+            {% bootstrap_field field show_label=False %}
+        </div>
+        {% endfor %}
+
+        <div class="col-auto">
+            <div class="mb-3">
+            {% bootstrap_button 'Filter' button_type="submit" extra_classes="btn-primary px-4" %}
+            </div>
+        </div>
+
+        <div class="col-auto">
+            <div class="mb-3">
+            {% url 'scene_check:report-tracker' as reset_url %}
+            {% bootstrap_button 'Reset' button_type="link" href=reset_url extra_classes="btn-secondary px-4" %}
+            </div>
+        </div>
+
+    </div>
+</form>
+{% endif %}
+
+{% if messages %}
+<!-- Modal Trigger (Auto open with JS below) -->
+<div class="modal fade" id="messageModal" tabindex="-1" aria-labelledby="messageModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content" 
+     style="background-color: #393838; color: white; border-radius: 1rem; overflow: hidden;"> 
+
+      <button type="button" class="btn-close mx-4 my-2" data-bs-dismiss="modal" aria-label="Close"  style="color: white;background-color:rgb(165, 154, 154) "></button>
+
+      <div class="modal-body isc-bg-color">
+        {% for message in messages %}
+        <div>
+          {{ message }}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+
+<div class="isc-table mt-4">
+  {% render_table table %}
+  <form method="get" class="form-inline" style="margin-top: 1rem;">
+    <!-- Preserve all query parameters except the current page -->
+    {% for key, value in request.GET.items %}
+    {% if key != 'page' %}
+    <input type="hidden" name="{{ key }}" value="{{ value }}">
+    {% endif %}
+    {% endfor %}
+
+    <label for="pageNumberInput" style="color:#4890FE; margin-right: 5px;">Go To Page</label>
+
+    <input type="number" id="pageNumberInput" name="page" min="1" max="{{ table.paginator.num_pages }}"
+      value="{{ table.page.number }}"
+      style="border-radius: 5px; border: 1px solid grey; background-color: #424242; color: white; padding: 5px; margin-right: 5px;">
+
+    <button type="submit" class="btn btn-round btn-primary rounded-pill px-4 mx-3">Go</button>
+
+    <!-- Show current page info -->
+    <!-- Loops over all GET parameters currently in the URL (request.GET.items)
+                Excludes the page parameter (since we're setting it explicitly in the form)
+                Re-injects all other parameters as hidden <input> fields so they are included when the form is submitted -->
+    <span style="color: #4890FE;">
+      Current Page {{ table.page.number }} of {{ table.paginator.num_pages }}
+    </span>
+  </form>
+</div>
+
+
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const messageModal = document.getElementById('messageModal');
+    if (messageModal) {
+      const modal = new bootstrap.Modal(messageModal);
+      modal.show();
+    }
+  });
+</script>
+
+{% endblock %}

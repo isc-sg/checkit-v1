@@ -1,0 +1,89 @@
+
+.filter-box-background-color{
+    background-color: var(--isc-bg-color);
+    color:#777575;
+    border: 1px solid #4B4B4B; 
+
+}
+
+.filter-box-background-color::placeholder{
+    color: #777575;
+}
+
+/* Ensure background stays same on focus */
+.filter-box-background-color:focus {
+    background-color: var(--isc-bg-color);
+    color:#e8e4e4;
+}
+
+th {
+    text-transform: uppercase;
+}
+
+thead th a {
+    color: rgb(150, 146, 146); /* Bootstrap light color */
+    font-size: small;
+}
+
+tbody tr td{
+    color: #ded5d5; /* Bootstrap light color */
+    font-size: medium;
+}
+
+
+.table-rounded {
+    border-radius: 10px;             /* Adjust as needed */
+    border-collapse: separate;       /* Required for border-radius to work */
+    border-spacing: 0;               /* Prevent gaps between cells */
+    overflow: hidden;                /* Ensures corners are clipped */
+}
+
+
+.display-range-widget-inline {
+    display: inline-block;
+    height: 38px;  /* match Bootstrap's .form-control height */
+    background-color: var(--isc-bg-color);
+    color: #777575;
+    border: 1px solid #4B4B4B;
+    border-radius: 0.35rem;
+}
+
+
+.range-separator {
+    margin: 0 8px;
+    color: #ccc;
+    font-weight: 500;
+}
+
+input[type="date"].display-range-widget-inline{
+    color: rgb(211, 207, 207);
+    text-align: center;
+}
+
+input[type="time"].display-range-widget-inline{
+    color: rgb(211, 207, 207);
+    text-align: center;
+}
+
+/* Style individual page links */
+.page-link {
+    background-color: transparent;
+    color: #ffffff;
+    border: 1px solid white;
+
+}
+
+/* Highlight the active page */
+.page-item.active .page-link {
+    background-color: #0F5EA3; /* your accent color */
+    color: #fff;
+    border: 1px solid white;
+
+}
+
+/* Change background for select */
+select.form-select.btn-light {
+    background-color: var(--isc-bg-color);  /* your desired background */
+    color: #ffffff;             /* optional: white text */
+    border-color: #777474;         /* optional: subtle border */
+}

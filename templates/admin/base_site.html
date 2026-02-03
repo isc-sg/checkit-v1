@@ -1,4 +1,4 @@
-{% extends "admin/base_site.html" %}
+{% extends "admin/base.html" %}
 
 {% load static %}
 {% block extrahead %}{{ block.super }}
@@ -7,13 +7,13 @@
 
 {% block branding %}
 <h1 id="site-name">
-    <a href="{% url 'home' %}">
-        <img src="{% static 'isc_logo.png' %}" height="40px" />
-        Scene Check
+    <a href="{% url 'main_menu:home' %}">
+        <img src="{% static 'dashboard/isc_logo.png' %}" height="40px" />
+        <span id ="scene_check_title" style="font-size: 24px;"> - Scene Check</span>
     </a>
 </h1>
 {% endblock %}
 
 {% block extrastyle %}
-  <link rel='stylesheet' href="{% static 'css/admin.css' %}">
+  <link rel='stylesheet' href="{% static 'admin/css/admin.css' %}">
 {% endblock %}

@@ -1,0 +1,111 @@
+{% extends 'main_menu/layout/scene_check_base.html' %}
+{% load static %}
+{% block app_head %}
+<link rel="stylesheet" href="{% static 'scene_check/css/bordercard_config_and_input_alignment.css' %}">
+<link rel="stylesheet" href="{% static 'scene_check/css/table_and_input_box.css' %}">
+{% endblock %}
+{% load django_bootstrap5 %}
+{% load render_table from django_tables2 %}
+{% block content %}
+
+<h1>Migration Tool</h1>
+
+<div class="card bordered-box-base-limiting-max-width-650px my-3">
+    <div class="card-body">
+
+        <!-- Download Archive Form -->
+        <h3>Download Archive</h3>
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            <label for="downloadArchive" class="btn btn-round btn-primary rounded-pill px-4 mx-3">
+                Choose File
+                <input type="file" id="downloadArchive" name="camera_list" style="display: none;"
+                    accept="text/plain,.csv,.txt" onchange="fileSelected(this)">
+                <span class="filename"></span>
+            </label>
+            <button type="submit" class="btn btn-primary rounded-pill px-4 mx-3 submitBtn" style="display: none;"
+                name="input_list_for_migration">
+                Download Archive
+            </button>
+        </form>
+    </div>
+
+    <hr>
+
+    <div class="card-body">
+
+        <!-- Import Archive Form -->
+        <h3>Import Archive</h3>
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            <label for="importArchive" class="btn btn-round btn-primary rounded-pill px-4 mx-3">
+                Choose File
+                <input type="file" id="importArchive" name="tar_file" style="display: none;"
+                    accept=".tar,.gz,application/gzip" onchange="fileSelected(this)">
+                <span class="filename"></span>
+            </label>
+            <button type="submit" class="btn btn-primary rounded-pill px-4 mx-3 submitBtn" style="display: none;"
+                name="input_archive_migration">
+                Import Archive
+            </button>
+        </form>
+    </div>
+
+    <hr>
+
+    <div class="card-body">
+
+        <!-- Download Synergy Import File Form -->
+        <h3>Download Synergy Import File</h3>
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            <label for="downloadSynergyFile" class="btn btn-round btn-primary rounded-pill px-4 mx-3">
+                Choose File
+                <input type="file" id="downloadSynergyFile" name="camera_list" style="display: none;" accept=".csv,.txt"
+                    onchange="fileSelected(this)">
+                <span class="filename"></span>
+            </label>
+
+            <button type="submit" class="btn btn-primary rounded-pill px-4 mx-3 my-3 submitBtn" style="display: none;"
+                name="synergy_import_file">
+                Download Synergy Import File
+            </button>
+
+            <div>
+                <br>
+                <label style="color: #dedede" for="input1">Schedule ID:</label>
+                <input type="number" id="input1" name="input1" min="1" value="3" required>
+
+                <br>
+
+                <label style="color: #dedede" for="input2">Device Group ID:</label>
+                <input type="number" id="input2" name="input2" min="1" value="7" required>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block custom_js %}
+<script src="{% static 'scene_check/js/license.js' %}"></script>
+<script>
+    function fileSelected(input) {
+        const form = input.closest("form");
+        const submitBtn = form.querySelector(".submitBtn");
+        const filenameSpan = form.querySelector(".filename");
+
+        if (input.files.length > 0) {
+            const file = input.files[0];
+            filenameSpan.textContent = file.name;
+            filenameSpan.style.color = "white";
+            submitBtn.style.display = "inline-block";
+            submitBtn.style.color = "white";
+            filenameSpan.classList.add("filename-display");
+        } else {
+            filenameSpan.textContent = "";
+            submitBtn.style.display = "none";
+        }
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% extends 'main_menu/layout/scene_check_base.html' %}
+{% load static %}
+{% block app_head %}
+<link rel="stylesheet" href="{% static 'scene_check/css/bordercard_config_and_input_alignment.css' %}">
+<link rel="stylesheet" href="{% static 'scene_check/css/table_and_input_box.css' %}">
+{% endblock %}
+{% load django_bootstrap5 %}
+{% load render_table from django_tables2 %}
+{% block content %}
+<div class="container-fluid">
+    <h1>Clear Reference Image Tool</h1>
+    <h1 style="color: red">CAUTION - This utility will remove reference images</h1>
+    <br>
+    <br>
+    <div class="col-md-8 border-round">
+        {% if message %}
+        <h1 style="color: red">{{message}}</h1>
+
+        {% endif %}
+
+        <br>
+        <form method="post" enctype="multipart/form-data" class="isc-bg-color">
+            {% csrf_token %}
+            <br>
+
+            {% csrf_token %}
+            <!-- Custom upload button -->
+            <label for="myfile" class="btn btn-round btn-primary rounded-pill px-4 mx-3">
+                Choose File
+
+                <!-- Hidden real input -->
+                <input type="file" id="myfile" name="camera_list" style="display: none;" accept="text/pain,.csv,.txt"
+                    onchange="fileSelected(this) ">
+
+                <!-- File name display -->
+                <span id="filename"></span>
+            </label>
+
+            <!-- Submit button -->
+            <button id="submitBtn" type="submit" class="btn btn-primary rounded-pill px-4 mx-3" style="display: none;"
+                name="input_list_for_find_best_regions">
+                Load Cameras for Suggested Regions
+            </button>
+            <button class="btn btn-round btn-primary rounded-pill px-4 mx-3" type="submit"
+                name="input_list_for_reference_image_deletion">
+                Clear reference images
+            </button>
+        </form>
+
+
+
+        <br>
+    </div>
+
+    <br>
+    <br>
+
+</div>
+
+{% endblock %}

@@ -1,292 +1,106 @@
-<!doctype html>
-{% load bootstrap4 %}
-<html lang="en">
+{% extends 'main_menu/layout/scene_check_base.html' %}
+{% load static %}
+{% block app_head %}
+<link rel="stylesheet" href="{% static 'scene_check/css/bordercard_config_and_input_alignment.css' %}">
+{% endblock %}
+{% load django_bootstrap5 %}
+{% load render_table from django_tables2 %}
+{% block content %}
 
-<head>
-    {% load static %}
-
-    <meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <!--    <link rel="apple-touch-icon" sizes="76x76" href="assets/img/apple-icon.png">-->
-
-    <title>
-        Scene Check
-    </title>
-    <!--     Fonts and icons     -->
-
-    <!---    <link href="https://fonts.googleapis.com/css?family=Poppins:200,300,400,600,700,800" rel="stylesheet"/> -->
-    <!-- Nucleo Icons -->
-    <link rel="apple-touch-icon" sizes="180x180" href="{% static 'apple-touch-icon.png' %}">
-    <link rel="icon" type="image/png" sizes="32x32" href="{% static 'favicon-32x32.png' %}">
-    <link rel="icon" type="image/png" sizes="16x16" href="{% static 'favicon-16x16.png' %}">
-    <link rel="shortcut icon" type="image/png" href="{% static 'favicon.ico' %}"/>
-    <link rel="mask-icon" href="{% static 'safari-pinned-tab.svg' %}" color="#073683">
-    <link rel="manifest" href="{% static '/site.webmanifest' %}">
-    <meta name="msapplication-TileColor" content="#da532c">
-    <meta name="theme-color" content="#ffffff">
-    <!--    <link rel="stylesheet" type="text/css" href="{% static 'main_menu/nucleo-icons.css' %}"/>-->
-    <!-- CSS Files -->
-    <link rel="stylesheet" type="text/css" href="{% static 'main_menu/black-dashboard.css' %}"/>
-    <link rel="stylesheet" type="text/css" href="{% static 'fontawesomefree/css/all.css' %}"/>
-    <!-- CSS Just for demo purpose, don't include it in your project -->
-    <style>
-        input {
-            margin-top: 1rem;
-        }
-
-        input::file-selector-button {
-            font-weight: normal;
-            background: none;
-            color: white;
-            padding: 0em;
-            border: none;
-            border-radius: 0px;
-        }
-
-
-    </style>
-</head>
-<body>
-
-<div class="container-fluid">
-    <div class="row">
-        <div class="col-sm-2">
-            <div class="sidebar" data="blue">
-                <!--
-                  Tip 1: You can change the color of the sidebar using: data-color="blue | green | orange | red"
-              -->
-
-
-                <div class="sidebar-wrapper">
-                    <div class="logo">
-                        <a>
-                            <img src="{% static 'isc_logo.png' %}" height="40px"/>
-                        </a>
-                        <a href="/" style="color:#FFFFFF">
-                            Scene Check
-                        </a>
-                        <ul style="list-style-type:none">
-                            {% if user.is_authenticated %}
-                                <li><i class="far fa-user"></i> {{ user.get_username }} <br><a
-                                        href="/accounts/password_change/">Change password</a></li>
-                            {% else %}
-                                <li><a href="{% url 'login' %}?next={{ request.path }}"> <i
-                                        class="fa fa-sign-in-alt"></i>
-                                    Login</a></li>
-                            {% endif %}
-                        </ul>
-                    </div>
-                    <ul class="nav">
-                        <li>
-                            <a href="/status/">
-                                <i class="fas fa-person-running"></i>
-                                <p>System Status</p>
-                            </a>
-                        </li>
-                        <li>
-                            <a href="/cameras/">
-                                <i class="fas fa-video"></i>
-                                <p>Cameras</p>
-                            </a>
-                        </li>
-
-                        <li>
-                            <a href="/logs/">
-                                <i class="fas fa-bell"></i>
-                                <p>Results</p>
-                            </a>
-                        </li>
-
-                        <li>
-                            <a href="/state/">
-                                <i class="fas fa-download"></i>
-                                <p>Export</p>
-                            </a>
-                        </li>
-                        <li class="active">
-                            <a href="/license/">
-                                <i class="fas fa-cogs" style="color:#4890fe"></i>
-                                <p style="color:#4890fe">Licensing</p>
-                            </a>
-                        </li>
-                        <li>
-                            <a href="/scheduler/">
-                                <i class="fas fa-clock"></i>
-                                <p>Scheduler</p>
-                            </a>
-                        </li>
-                        <li>
-                            <a href="/regions/">
-                                <i class="fas fa-th"></i>
-
-                                <p>Regions</p>
-                            </a>
-                        </li>
-                        <li>
-                            <a href="/admin/">
-                                <!--                                <i class="tim-icons icon-settings"></i>-->
-                                <i class="fas fa-tools"></i>
-
-                                <p>Admin</p>
-                            </a>
-                        </li>
-                        {% if user.is_authenticated %}
-                            <li>
-                                <a href="/accounts/logout/">
-                                    <i class="fas fa-power-off"></i>
-                                    <p>Logout</p>
-                                </a>
-                            </li>
-                        {% endif %}
-                    </ul>
+<h2>License Information</h2>
+<br>
+<div class="card border box-bg-color">
+    <div class="card-header">
+        <h5 class="title">Details</h5>
+    </div>
+    <div class="card-body">
+        <div class="container-fluid">
+            <div>
+                <div class="bordered-box-base bordered-inline-box">
+                    <label>License Owner</label>
+                    <span class="text-label-block">{{ license_owner }}</span>
                 </div>
             </div>
-        </div>
-        <div class="main-panel">
-            <div class="content">
-                <div class="row">
+            <div>
+                <div class="bordered-box-base bordered-inline-box">
+                    <label>Site Name</label>
+                    <span class="text-label-block">{{ site_name }}</span>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-3">
+                    <div class="form-group bordered-box-base bordered-inline-box-with-different-columns">
+                        <label>Start Date</label>
+                        <span class="text-label-block"> {{ start_date }} </span>
+                    </div>
+                </div>
+                <div class="col-md-3">
 
-                    <div class="col-sm-12">
-
-                        <div class="container-fluid">
-
-                            <h1 id="heading1">License Information</h1>
-
-                            <div id="container1">
-                                <div class="row">
-                                    <div class="col-md-10">
-                                        <div class="card border">
-                                            <div class="card-header">
-                                                <h5 class="title">Details</h5>
-                                            </div>
-                                            <div class="bordered-form">
-                                                <div class="card-body">
-                                                    <form>
-
-                                                        <div class="row">
-                                                            <div class="col-md-5 pr-md-1">
-                                                                <!--                        <div class="form-group">
-                                                                          <label>License Owner</label>
-                                                                          <input type="text" class="form-control" value= {{ license_owner }} disabled >
-                                                                        </div>
-                                                -->
-                                                                <div class="form-group">
-                                                                    <div class="alert alert-info">
-                                                                        <label>License Owner</label>
-                                                                        <p></p>
-                                                                        <span>{{ license_owner }}</span>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-
-                                                        <div class="row">
-                                                            <div class="col-md-6 pr-md-1">
-                                                                <div class="form-group">
-                                                                    <div class="alert alert-info">
-                                                                        <label>Site Name</label>
-                                                                        <p></p>
-                                                                        <span>{{ site_name }}</span>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-
-                                                        <div class="row">
-
-                                                            <div class="col-md-3 pr-md-1">
-                                                                <div class="form-group">
-                                                                    <div class="alert alert-info">
-                                                                        <label>Start Date</label>
-                                                                        <p></p>
-                                                                        <span> {{ start_date }} </span>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-
-                                                            <div class="col-md-3 pr-md-1">
-                                                                <div class="form-group">
-                                                                    <div class="alert alert-info">
-                                                                        <label>End Date</label>
-                                                                        <p></p>
-                                                                        <span>{{ end_date }}</span>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                            <div class="col-md-3 pr-md-1">
-                                                                <div class="form-group">
-                                                                    <div class="alert alert-info">
-                                                                        <label>Transactions Purchased</label>
-                                                                        <p></p>
-                                                                        <span> {{ transaction_limit }} </span>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                            <div class="col-md-3 pr-md-1">
-                                                                <div class="form-group">
-                                                                    <div class="alert alert-info">
-                                                                        <label>Cameras Purchased</label>
-                                                                        <p></p>
-                                                                        <span> {{ camera_limit }} </span>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-
-                                                        </div>
-
-                                                        <div class="row">
-                                                            <div class="col-md-8">
-                                                                <div class="col-md-6 pr-md-1 pl-md-0">
-                                                                    <div class="form-group">
-                                                                        <div class="alert alert-success">
-                                                                            <label>Current Transactions Used</label>
-                                                                            <p></p>
-                                                                            <span> {{ transaction_count }}</span>
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                                <form method="post">
-                                                                    {% csrf_token %}
-                                                                    <button class="btn btn-round" formmethod="post"
-                                                                            type="submit" name="download_license">
-                                                                        Download License
-                                                                    </button>
-                                                                    <br>
-                                                                </form>
-                                                            </div>
-
-                                                        </div>
-
-
-                                                    </form>
-
-                                                </div>
-
-                                            </div>
-
-                                        </div>
-
-                                    </div>
-                                </div>
-                                            <div class="col-md-10 border-round">
-                                                <br>
-                                                 <h5 class="title">Upload for new or upgrade</h5>
-                                            <form method="post" enctype="multipart/form-data">
-                                                {% csrf_token %}
-                                                <input type="file" class="btn btn-round" name="myfile">
-                                                <button class="btn btn-round" type="submit">Upload License</button>
-                                            </form>
-                                            <br>
-                                            <h2> {{ status }} </h2>
-                                            </div>
-                            </div>
-
-                            <script src="{% static 'main_menu/bootstrap.bundle.min.js' %}"></script>
-                        </div>
+                    <div class="form-group bordered-box-base bordered-inline-box-with-different-columns">
+                        <label>End Date</label>
+                        <span class="text-label-block">{{ end_date }}</span>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="form-group bordered-box-base bordered-inline-box-with-different-columns">
+                        <label>Transactions Purchased</label>
+                        <span class="text-label-block"> {{ transaction_limit }} </span>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="form-group bordered-box-base bordered-inline-box-with-different-columns">
+                        <label>Cameras Purchased</label>
+                        <span class="text-label-block"> {{ camera_limit }} </span>
                     </div>
                 </div>
             </div>
+            <div>
+                <div class="form-group bordered-box-base bordered-inline-box">
+                    <label>Current Transactions Used</label>
+                    <span class="text-label-block"> {{ transaction_count }}</span>
+                </div>
+            </div>
+            <form>
+                {% csrf_token %}
+                <button class="btn btn-round btn-primary rounded-pill px-4 mx-3" formmethod="post" type="submit"
+                    name="download_license">
+                    Download License
+                </button>
+                <br>
+            </form>
+
         </div>
     </div>
-</body>
-</html>
+</div>
+<br>
+<div class="card border box-bg-color">
+    <div class="card-body">
+        <h5 class="title">Upload for new or upgrade</h5>
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            <!-- Custom upload button -->
+            <label for="myfile" class="btn btn-round btn-primary rounded-pill px-4 mx-3">
+                Choose File
+
+                <!-- Hidden real input -->
+                <input type="file" id="myfile" name="myfile" style="display: none;" onchange="fileSelected(this)">
+
+                <!-- File name display -->
+                <span id="filename"></span>
+            </label>
+
+            <!-- Submit button -->
+            <button id="submitBtn" type="submit" class="btn btn-primary rounded-pill px-4 mx-3" style="display: none;">
+                Upload License
+            </button>
+        </form>
+
+        <br>
+        <h2> {{ status }} </h2>
+    </div>
+</div>
+
+{% block custom_js %}
+<script src="{% static 'scene_check/js/license.js' %}"></script>
+{% endblock %}
+{% endblock %}

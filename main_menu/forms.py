@@ -21,20 +21,31 @@ class RegionsForm(forms.Form):
 
 
 class FilterForm(forms.Form):
-    # Define fields for each filter you want to provide
-    # status = forms.ChoiceField(choices=[('active', 'Active'), ('inactive', 'Inactive')], required=False)
-    # category = forms.ChoiceField(choices=[('category1', 'Category 1'), ('category2', 'Category 2')], required=False)
-    camera_number = forms.IntegerField(widget=forms.NumberInput)
-    version = forms.ChoiceField(
-        required=False,
-        choices=[],  # set at runtime
-        widget=forms.Select(attrs={'disabled': 'disabled'})
-    )
+    camera_number = forms.IntegerField(widget=forms.NumberInput(attrs={
+        "class": "filter-box-background-color"
+    }))
+    version = forms.IntegerField(widget=forms.NumberInput,label="Reference Image Version Number")
 
-    def __init__(self, *args, version_choices=None, **kwargs):
+
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if version_choices:
-            self.fields['version'].choices = version_choices
-            # enable when actually have versions
-            self.fields['version'].widget.attrs.pop('disabled', None)
+        for field in self.fields.values():
+            field.widget.attrs["class"] = field.widget.attrs.get("class", "") + " filter-box-background-color"
 
+class CameraAdminForm(forms.ModelForm):
+    class Meta:
+        model = Camera
+        fields = "__all__"
+
+    def clean(self):
+        cleaned_data = super().clean()
+        disable = cleaned_data.get("disable")
+        reason = cleaned_data.get("disable_reason")
+
+        if disable and not reason:
+            self.add_error(
+                "disable_reason",
+                "Disable reason is required when the camera is disabled."
+            )
+
+        return cleaned_data
